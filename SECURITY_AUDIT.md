@@ -24,6 +24,8 @@
 
 **2026-12-17, first build:** eval surfaced three further phantom options (`isoImage.supportedFileSystems`, `windowManager.i3.config`, `windowManager.i3.extraConfig`). Removed/replaced after verifying the complete option surface against the pinned nixpkgs commit (iso-image.nix, i3.nix, both display-manager module trees, accountsservice, ledger, memtest).
 
+**2026-12-17, first build #2:** kernel config merge — `common-config.nix` defines `AX25 = module`, `HAMRADIO = yes`, `WAN = yes` at the same priority as `structuredExtraConfig`; equal-priority conflicts abort the build. Every `structuredExtraConfig` value is now `lib.mkForce`d (policy wins), and `HAMRADIO`/`WAN` — which common-config silently turns ON — joined the kill-list.
+
 **Still open:** run `nix flake check` / first build on a Linux x86_64 host — static analysis cannot replace one successful evaluation; then execute the README release gate on the booted stick.
 
 ## Verdict

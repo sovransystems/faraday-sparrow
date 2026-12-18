@@ -42,7 +42,9 @@ in
   boot.kernelPackages = pkgs.linuxPackagesFor (
     pkgs.linuxKernel.kernels.linux_6_12.override {
       ignoreConfigErrors = true;
-      structuredExtraConfig = with lib.kernel; {
+      # Forced on every entry: common-config.nix defines AX25/HAMRADIO/WAN at
+      # equal priority and the merge aborts. Our policy must win (audit F3).
+      structuredExtraConfig = lib.mapAttrs (_: v: lib.mkForce v) (with lib.kernel; {
         # Network OFF — every IP-capable path (audit F3)
         WLAN = no;
         WIRELESS = no;
@@ -58,6 +60,8 @@ in
         USB4 = no;
         PPP = no; # IP over serial modems
         SLIP = no;
+        WAN = no; # common-config sets =yes — WAN core (LAPB/X.25)
+        HAMRADIO = no; # common-config sets =yes on <7.1 — amateur-radio core
         AX25 = no; # radio/serial IP
         IEEE802154 = no;
         NFC = no;
@@ -87,7 +91,7 @@ in
         VIDEO_HI846 = module;
         VIDEO_OV7251 = module;
         VIDEO_GC0310 = module;
-      };
+      });
     }
   );
 
