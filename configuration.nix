@@ -59,6 +59,8 @@ in
         THUNDERBOLT = no; # thunderbolt-net + DMA
         USB4 = no;
         PPP = no; # IP over serial modems
+        IPWIRELESS = no; # selects PPP in nixos common-config
+        PCMCIA = no; # legacy cardbus (required by IPWIRELESS)
         SLIP = no;
         WAN = no; # common-config sets =yes — WAN core (LAPB/X.25)
         HAMRADIO = no; # common-config sets =yes on <7.1 — amateur-radio core
