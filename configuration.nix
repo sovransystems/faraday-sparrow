@@ -35,10 +35,8 @@ in
   hardware.enableRedistributableFirmware = false;
 
   # --- Custom kernel: network compiled OUT, camera compiled IN ---
-  # ignoreConfigErrors is kept as a safety valve on first builds, but the
-  # air-gap MUST be verified before trusting the stick (README "Release gate"
-  # — check /proc/config.gz). Goal: once a build shows zero config errors,
-  # drop the flag entirely (audit F4).
+  # Kernel configuration failures are fatal. Runtime verification remains
+  # mandatory before trusting the stick (README "Release gate").
   boot.kernelPackages = pkgs.linuxPackagesFor (
     pkgs.linuxKernel.kernels.linux_6_12.override {
       ignoreConfigErrors = false;
@@ -74,7 +72,12 @@ in
         WIRELESS = no;
         BT = no;
         ETHERNET = no;
+        FIREWIRE = no;
         USB_NET_DRIVERS = no;
+        USB_GADGET = no;
+        USB_DWC2_DUAL_ROLE = unset;
+        USB_DWC3_DUAL_ROLE = unset;
+        U_SERIAL_CONSOLE = unset;
         TUN = no;
         MACVLAN = no;
         MACVTAP = unset;
