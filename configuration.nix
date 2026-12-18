@@ -109,7 +109,8 @@ in
   services.fprintd.enable = false;
   services.pipewire.enable = false;
   services.pulseaudio.enable = false;
-  services.accounts-daemon.enable = false;
+  # accounts-daemon stays ON: lightdm wires it in (set-session + wants=);
+  # it is local session metadata, not network surface (SECURITY_AUDIT.md #3).
   services.udisks2.enable = false;
   services.upower.enable = false;
   services.gnome.gnome-keyring.enable = false;
@@ -210,7 +211,7 @@ in
   environment.systemPackages = [
     sparrowPkg
     pkgs.v4l-utils
-    pkgs.zbar-tools
+    pkgs.zbar
     pkgs.alacritty
     # Air-gap self-test — prints FARADAY: SEALED (see README "Release gate")
     (pkgs.writeShellScriptBin "verify-airgap" (builtins.readFile ./verify-airgap))

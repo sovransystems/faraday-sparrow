@@ -26,6 +26,8 @@
 
 **2026-12-17, first build #2:** kernel config merge — `common-config.nix` defines `AX25 = module`, `HAMRADIO = yes`, `WAN = yes` at the same priority as `structuredExtraConfig`; equal-priority conflicts abort the build. Every `structuredExtraConfig` value is now `lib.mkForce`d (policy wins), and `HAMRADIO`/`WAN` — which common-config silently turns ON — joined the kill-list.
 
+**2026-12-17, first build #3:** `services.accounts-daemon.enable` — `lightdm.nix` sets it `true` unconditionally (set-session + `wants=`). Dropped our `false` rather than forcing: AccountsService is display-manager plumbing (local session metadata), not network surface.
+
 **Still open:** run `nix flake check` / first build on a Linux x86_64 host — static analysis cannot replace one successful evaluation; then execute the README release gate on the booted stick.
 
 ## Verdict
