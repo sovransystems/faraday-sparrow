@@ -41,7 +41,7 @@ in
   # drop the flag entirely (audit F4).
   boot.kernelPackages = pkgs.linuxPackagesFor (
     pkgs.linuxKernel.kernels.linux_6_12.override {
-      ignoreConfigErrors = true;
+      ignoreConfigErrors = false;
       # Forced on every entry: common-config.nix defines AX25/HAMRADIO/WAN at
       # equal priority and the merge aborts. Our policy must win (audit F3).
       structuredExtraConfig = lib.mapAttrs (_: v: lib.mkForce v) (with lib.kernel; {
@@ -52,7 +52,17 @@ in
         MAC80211 = no;
         BT = no;
         ETHERNET = no;
-        USB_NET = no; # USB-Ethernet dongles (ax8817x, cdc_ether, rndis_host, ...)
+        USB_NET_DRIVERS = no;
+        USB_USBNET = no; # disables USB network adapters and modems
+        TUN = no;
+        TAP = no;
+        MACVTAP = no;
+        IPVTAP = no;
+        VETH = no;
+        BRIDGE = no;
+        BONDING = no;
+        DUMMY = no;
+        VLAN_8021Q = no;
         VIRTIO_NET = no; # VM NICs — do NOT depend on ETHERNET
         VMXNET3 = no;
         VSOCKETS = no;
@@ -61,6 +71,8 @@ in
         PPP = no; # IP over serial modems
         IPWIRELESS = no; # selects PPP in nixos common-config
         PCMCIA = no; # legacy cardbus (required by IPWIRELESS)
+        PCCARD = no;
+        CARDBUS = no;
         SLIP = no;
         WAN = no; # common-config sets =yes — WAN core (LAPB/X.25)
         HAMRADIO = no; # common-config sets =yes on <7.1 — amateur-radio core
@@ -68,6 +80,10 @@ in
         IEEE802154 = no;
         NFC = no;
         MHI_BUS = no; # PCIe WWAN modems (Fibocom/Quectel)
+        MHI_BUS_EP = no;
+        SCSI_BNX2X_FCOE = no;
+        SCSI_BNX2_ISCSI = no;
+        SCSI_CXGB3_ISCSI = no;
         # USB_SERIAL / USB_ACM are intentionally KEPT: Jade and some hardware
         # wallet flows use serial. With PPP/SLIP gone there is no IP path.
 
