@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Faraday Sparrow — air-gap self-test.
+# Run on the booted signer before first use. Prints FARADAY: SEALED when the
+# air gap holds, and lists failures otherwise.
+# What this cannot prove: that the ISO itself is untampered — see THREAT-MODEL.md.
+
+set +e
+n_pass=0; n_fail=0; n_warn=0
+say_pass() { echo "  PASS  $*"; n_pass=$((n_pass + 1)); }
+say_fail() { echo "  FAIL  $*"; n_fail=$((n_fail + 1)); }
+say_warn() { echo "  WARN  $*"; n_warn=$((n_warn + 1)); }
+
+echo "Faraday Sparrow air-gap check"
+echo "============================="
+
+# 1. Kernel config is inspectable
+if [ -e /proc/config.gz ]; then
+  say_pass "kernel config available (/proc/config.gz)"
+else
+  say_fail "no /proc/config.gz — cannot verify kernel config"
+fi
+
+# 2. No network interfaces except loopback
+extra_links=""
+if command -v ip >/dev/null 2>&1; then
+  extra_links=$(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | cut -d'@' -f1 | grep -v '^lo$' | grep -v '^$')
+fi
+if [ -z "$extra_links" ]; then
+  say_pass "no network interfaces besides lo"
+else
+  say_fail "network interfaces present: $(echo "$extra_links" | tr '\n' ' ')"
+fi
+
+# 3. No network kernel modules loaded
+bad_mods=$(lsmod 2>/dev/null | awk 'NR>1 {print $1}' | grep -Ei '^(iwl|ath|rtw|mt76|brcm|btusb|bluetooth|rfcomm|bnep|r8169|e1000|igb|usbnet|ax88|cdc_ether|rndis|virtio_net|vmxnet3|thunderbolt|ppp|slip|mac80211|cfg80211)' || true)
+if [ -z "$bad_mods" ]; then
+  say_pass "no network kernel modules loaded"
+else
+  say_fail "network modules loaded: $bad_mods"
+fi
+
+# 4. Network drivers compiled out
+if [ -e /proc/config.gz ]; then
+  leaks=$(zcat /proc/config.gz | grep -E '^CONFIG_(WLAN|WIRELESS|CFG80211|MAC80211|BT|ETHERNET|USB_NET|VIRTIO_NET|VMXNET3|VSOCKETS|THUNDERBOLT|USB4|PPP|SLIP|AX25|IEEE802154|NFC|MHI_BUS)=[ym]' || true)
+  if [ -z "$leaks" ]; then
+    say_pass "all network CONFIG_* are unset"
+  else
+    say_fail "network drivers compiled in: $(echo "$leaks" | tr '\n' ' ')"
+  fi
+fi
+
+# 5. No network userspace / remote access
+for tool in nmcli nmtui iwctl wpa_supplicant dhcpcd sshd; do
+  if command -v "$tool" >/dev/null 2>&1; then
+    say_warn "$tool found on PATH (useless without drivers, but present)"
+  fi
+done
+if systemctl is-active --quiet sshd 2>/dev/null; then
+  say_fail "sshd is running"
+else
+  say_pass "sshd not running"
+fi
+
+# 6. Camera + hardware wallet device nodes
+if ls /dev/video* >/dev/null 2>&1; then
+  say_pass "camera present: $(ls /dev/video* | tr '\n' ' ')"
+else
+  say_warn "no /dev/video* — camera not detected (needed for QR scanning)"
+fi
+if ls /dev/hidraw* >/dev/null 2>&1; then
+  say_pass "hidraw present (hardware wallets)"
+else
+  say_warn "no /dev/hidraw* — plug a hardware wallet in to test"
+fi
+
+echo "============================="
+if [ "$n_fail" -eq 0 ]; then
+  echo "  FARADAY: SEALED   ($n_pass pass, $n_warn warn)"
+  exit 0
+else
+  echo "  FARADAY: BREACHED — $n_fail FAILURE(S)"
+  exit 1
+fi

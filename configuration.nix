@@ -1,0 +1,222 @@
+{ config, pkgs, lib, modulesPath, inputs, ... }:
+
+let
+  # Sparrow from emmanuelrosa/btc-clients-nix (pinned in flake.nix)
+  sparrowPkg = inputs.btc-clients-nix.packages.${pkgs.system}.sparrow;
+in
+{
+  imports = [
+    (modulesPath + "/installer/cd-dvd/installation-cd-minimal.nix")
+  ];
+
+  # --- Bootable USB / EFI ---
+  isoImage.makeEfiBootable = true;
+  isoImage.makeUsbBootable = true;
+  isoImage.squashfsCompression = "zstd";
+  isoImage.volumeID = "FARADAY";
+  isoImage.supportedFileSystems = [ "iso9660" "vfat" ];
+  boot.loader.grub.memtest86.enable = lib.mkForce false; # installer sets plain true
+
+  # --- Undo installer defaults (SECURITY_AUDIT.md F1/F2/F6/F7) ---
+  # installation-cd-base sets hardware.enableAllHardware = true (plain), which
+  # forces firmware in and adds initrd network drivers (virtio_net etc.).
+  # installation-device sets NetworkManager on, sshd on (mkDefault — our false
+  # wins), root with EMPTY password, passwordless sudo, docs on (all plain or
+  # mkImageMediaOverride). Plain-vs-plain conflicts break eval, so mkForce is
+  # required for the contested ones. List options merge by concatenation, so
+  # hardware.firmware needs mkForce [ ] to actually be empty.
+  hardware.enableAllHardware = lib.mkForce false;
+  networking.networkmanager.enable = lib.mkForce false;
+  security.sudo.wheelNeedsPassword = lib.mkForce true;
+  users.users.root.initialHashedPassword = lib.mkForce "!"; # lock root
+  documentation.enable = lib.mkForce false;
+  documentation.nixos.enable = lib.mkForce false;
+  hardware.firmware = lib.mkForce [ ];
+  hardware.enableAllFirmware = false;
+  hardware.enableRedistributableFirmware = false;
+
+  # --- Custom kernel: network compiled OUT, camera compiled IN ---
+  # ignoreConfigErrors is kept as a safety valve on first builds, but the
+  # air-gap MUST be verified before trusting the stick (README "Release gate"
+  # — check /proc/config.gz). Goal: once a build shows zero config errors,
+  # drop the flag entirely (audit F4).
+  boot.kernelPackages = pkgs.linuxPackagesFor (
+    pkgs.linuxKernel.kernels.linux_6_12.override {
+      ignoreConfigErrors = true;
+      structuredExtraConfig = with lib.kernel; {
+        # Network OFF — every IP-capable path (audit F3)
+        WLAN = no;
+        WIRELESS = no;
+        CFG80211 = no; # dependents of WIRELESS — explicit so the flag can go away
+        MAC80211 = no;
+        BT = no;
+        ETHERNET = no;
+        USB_NET = no; # USB-Ethernet dongles (ax8817x, cdc_ether, rndis_host, ...)
+        VIRTIO_NET = no; # VM NICs — do NOT depend on ETHERNET
+        VMXNET3 = no;
+        VSOCKETS = no;
+        THUNDERBOLT = no; # thunderbolt-net + DMA
+        USB4 = no;
+        PPP = no; # IP over serial modems
+        SLIP = no;
+        AX25 = no; # radio/serial IP
+        IEEE802154 = no;
+        NFC = no;
+        MHI_BUS = no; # PCIe WWAN modems (Fibocom/Quectel)
+        # USB_SERIAL / USB_ACM are intentionally KEPT: Jade and some hardware
+        # wallet flows use serial. With PPP/SLIP gone there is no IP path.
+
+        # Camera ON — USB webcams (UVC) + laptop internal cameras
+        MEDIA_SUPPORT = yes;
+        MEDIA_USB_SUPPORT = yes;
+        MEDIA_CAMERA_SUPPORT = yes;
+        VIDEO_DEV = yes;
+        VIDEO_V4L2 = yes;
+        VIDEOBUF2_CORE = yes;
+        VIDEOBUF2_VMALLOC = yes;
+        VIDEOBUF2_V4L2 = yes;
+        USB_VIDEO_CLASS = yes;
+        USB_VIDEO_CLASS_INPUT_EVDEV = yes;
+
+        # PCIe/MIPI laptop cameras (Intel IPU3/IPU6 + sensors) as modules.
+        # Some need firmware — see README "Cameras".
+        IPU3 = module;
+        VIDEO_OV5693 = module;
+        VIDEO_OV8856 = module;
+        VIDEO_OV2680 = module;
+        VIDEO_HI556 = module;
+        VIDEO_HI846 = module;
+        VIDEO_OV7251 = module;
+        VIDEO_GC0310 = module;
+      };
+    }
+  );
+
+  # --- Minimal system ---
+  documentation.man.enable = false;
+  documentation.info.enable = false;
+  programs.bash.enableCompletion = false;
+  programs.zsh.enable = false;
+  programs.fish.enable = false;
+  programs.git.enable = false; # installer sets mkDefault true
+
+  services.openssh.enable = false; # beats installer's mkDefault true
+  services.printing.enable = false;
+  services.avahi.enable = false;
+  services.fprintd.enable = false;
+  services.pipewire.enable = false;
+  services.pulseaudio.enable = false;
+  services.accounts-daemon.enable = false;
+  services.udisks2.enable = false;
+  services.upower.enable = false;
+  services.gnome.gnome-keyring.enable = false;
+
+  # Logs in RAM only
+  services.journald.extraConfig = "Storage=volatile";
+
+  # --- No networking at all ---
+  networking.wireless.enable = false;
+  networking.useDHCP = false;
+  networking.useNetworkd = false;
+  networking.interfaces = { };
+  networking.nameservers = [ ];
+  systemd.network.enable = false;
+
+  # --- No Bluetooth ---
+  hardware.bluetooth.enable = false;
+  services.blueman.enable = false;
+
+  # --- Device permissions (audit F9) ---
+  # Camera: /dev/video* for the video group only (not world-readable).
+  # Hardware wallets: seat-user access to hidraw/usb so HWI works without root
+  # (Ledger also gets vendor rules via hardware.ledger). Jade uses usb-serial,
+  # which stays available (no IP path over it — PPP/SLIP are compiled out).
+  hardware.ledger.enable = true;
+  services.udev.extraRules = ''
+    KERNEL=="video*", GROUP="video", MODE="0660"
+    KERNEL=="hidraw*", TAG+="uaccess"
+    SUBSYSTEM=="usb", TAG+="uaccess"
+  '';
+
+  # --- Block network modules from loading (defense-in-depth) ---
+  boot.blacklistedKernelModules = [
+    "iwlwifi" "iwlmvm" "iwldvm"
+    "ath9k" "ath9k_htc" "ath10k_core" "ath10k_pci" "ath11k" "ath12k"
+    "rtw88xx" "rtw89xx" "rtw88x2ce" "rtw8852" "rtw8851" "rtl8xxxu" "rtl8192ce" "rtl8821ae"
+    "mt76" "mt7601u" "mt7610e" "mt7921e" "mt7928e" "mt7920"
+    "brcmfmac" "brcm80211" "b43" "b43legacy" "ssb" "bcma"
+    "bluetooth" "btusb" "btbcm" "btrtl" "btsdio" "btintel" "btmtk" "btqca" "bcm203x" "bluez"
+    "r8169" "r8168" "e1000e" "igb" "ixgbe" "tg3" "bnx2" "atl1c" "alx" "stmmac" "8139cp" "8139too" "forcedeth" "sky2"
+    "usbnet" "ax8817x" "ax88179_178a" "cdc_ether" "cdc_eem" "dm9601" "sr9700" "smsc75xx" "smsc95xx" "rndis_host" "cx82310" "kalmia" "qmi_wwan" "sierra" "mcs7830" "rndis_wlan"
+    "virtio_net" "vmxnet3" "thunderbolt" "usb4" "ppp_generic" "slip"
+  ];
+
+  # --- Minimal initrd: only storage + USB needed to boot ---
+  # (With enableAllHardware=false our list stands alone — no virtio_net etc.)
+  boot.initrd.availableKernelModules = [
+    "xhci_pci" "ehci_pci" "usb_storage" "sd_mod" "sr_mod" "nvme" "ahci" "vfat" "ext4"
+  ];
+  boot.initrd.kernelModules = [ ];
+  boot.initrd.compressor = "zstd";
+  boot.kernelParams = [ "quiet" "loglevel=3" "udev.log_priority=3" ];
+
+  # --- Kernel hardening (audit F11) ---
+  boot.kernel.sysctl = {
+    "kernel.kptr_restrict" = 2;
+    "kernel.dmesg_restrict" = 1;
+    "kernel.unprivileged_bpf_disabled" = 1;
+    "kernel.yama.ptrace_scope" = 1;
+    "perf_event_paranoid" = 3;
+  };
+
+  # --- Signer UX: i3 kiosk, Sparrow fullscreen ---
+  services.xserver.enable = true;
+  services.xserver.displayManager.lightdm.enable = true;
+  services.xserver.displayManager.autoLogin.enable = true;
+  services.xserver.displayManager.autoLogin.user = "nixos";
+  services.xserver.displayManager.defaultSession = "none+i3";
+  services.xserver.windowManager.i3.enable = true;
+  services.xserver.excludePackages = [ pkgs.xterm ];
+  services.xserver.windowManager.i3.config = {
+    modifier = "Mod4";
+    keybindings = {
+      "Mod4+f" = "fullscreen toggle";
+      "Mod4+t" = "exec ${pkgs.alacritty}/bin/alacritty";
+      "Mod4+q" = "kill";
+      "Mod4+Shift+e" = "exit";
+    };
+  };
+  services.xserver.windowManager.i3.extraConfig = ''
+    for_window [class="Sparrow"] fullscreen enable
+  '';
+  services.xserver.displayManager.sessionCommands = ''
+    xset s off -dpms
+    xset s noblank
+    ${sparrowPkg}/bin/Sparrow &
+  '';
+
+  users.users.nixos = {
+    isNormalUser = true;
+    extraGroups = lib.mkForce [ "wheel" "video" ]; # drop installer's networkmanager group
+    password = "nixos";
+  };
+
+  # --- Signer tools: Sparrow + diagnostics ---
+  environment.systemPackages = [
+    sparrowPkg
+    pkgs.v4l-utils
+    pkgs.zbar-tools
+    pkgs.alacritty
+    # Air-gap self-test — prints FARADAY: SEALED (see README "Release gate")
+    (pkgs.writeShellScriptBin "verify-airgap" (builtins.readFile ./verify-airgap))
+  ];
+
+  # --- Amnesic / Tails-like: no persistence, no swap ---
+  swapDevices = [ ];
+  boot.tmpOnTmpfs = true;
+
+  nix.settings.auto-optimise-store = true;
+  nix.settings.warn-dirty = false;
+
+  system.stateVersion = "25.11";
+}
