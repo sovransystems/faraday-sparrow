@@ -20,7 +20,9 @@
 | F11 | **Fixed** | sysctls added |
 | F12 | **Partially fixed** | git disabled, memtest86 dropped; channel/rsync/stdenv trim left optional |
 | F13 | Documented | README note: rebuild + re-verify cadence |
-| F14 | **Fixed** | i3 fullscreen rule moved to `extraConfig` (`for_window`), avoiding unverified `window.rules` syntax |
+| F14 | **Fixed** | i3 kiosk config rewritten against the real NixOS i3 module API (`configFile` + generated i3 config); the earlier `window.rules` / attrs `config` / `extraConfig` forms were phantom options (Home Manager's API, not NixOS) |
+
+**2026-12-17, first build:** eval surfaced three further phantom options (`isoImage.supportedFileSystems`, `windowManager.i3.config`, `windowManager.i3.extraConfig`). Removed/replaced after verifying the complete option surface against the pinned nixpkgs commit (iso-image.nix, i3.nix, both display-manager module trees, accountsservice, ledger, memtest).
 
 **Still open:** run `nix flake check` / first build on a Linux x86_64 host — static analysis cannot replace one successful evaluation; then execute the README release gate on the booted stick.
 

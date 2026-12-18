@@ -14,7 +14,6 @@ in
   isoImage.makeUsbBootable = true;
   isoImage.squashfsCompression = "zstd";
   isoImage.volumeID = "FARADAY";
-  isoImage.supportedFileSystems = [ "iso9660" "vfat" ];
   boot.loader.grub.memtest86.enable = lib.mkForce false; # installer sets plain true
 
   # --- Undo installer defaults (SECURITY_AUDIT.md F1/F2/F6/F7) ---
@@ -177,16 +176,18 @@ in
   services.xserver.displayManager.defaultSession = "none+i3";
   services.xserver.windowManager.i3.enable = true;
   services.xserver.excludePackages = [ pkgs.xterm ];
-  services.xserver.windowManager.i3.config = {
-    modifier = "Mod4";
-    keybindings = {
-      "Mod4+f" = "fullscreen toggle";
-      "Mod4+t" = "exec ${pkgs.alacritty}/bin/alacritty";
-      "Mod4+q" = "kill";
-      "Mod4+Shift+e" = "exit";
-    };
-  };
-  services.xserver.windowManager.i3.extraConfig = ''
+  # The NixOS i3 module takes a config FILE (configFile), not an attrs set
+  # (that is Home Manager's API). This file is the whole kiosk shell.
+  services.xserver.windowManager.i3.configFile = pkgs.writeText "i3-config" ''
+    set $mod Mod4
+    font pango:monospace 10
+
+    bindsym $mod+f fullscreen toggle
+    bindsym $mod+t exec ${pkgs.alacritty}/bin/alacritty
+    bindsym $mod+q kill
+    bindsym $mod+Shift+e exit
+    bindsym $mod+Shift+c reload
+
     for_window [class="Sparrow"] fullscreen enable
   '';
   services.xserver.displayManager.sessionCommands = ''
