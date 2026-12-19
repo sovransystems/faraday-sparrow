@@ -228,6 +228,15 @@ or to poke at the image, stay on the development profile.
 
 ## 4. Build and check
 
+One command runs everything host-side and writes an evidence file:
+
+```bash
+./tests/run-release-checks.sh faraday-prod
+# -> tests/results/<date>-faraday-prod-<sha256 prefix>.md
+```
+
+Equivalently, by hand:
+
 ```bash
 # new code only; the development image is unchanged
 nix build -L .#nixosConfigurations.faraday-prod.config.system.build.isoImage
@@ -236,7 +245,15 @@ sha256sum result/iso/*.iso
 ./scripts/check-kernel-config          # network policy (unchanged)
 ./scripts/check-kernel-artifacts       # module artifacts (unchanged)
 ./scripts/check-kernel-hardening faraday-prod
+./tests/static-checks.sh faraday-prod  # eval-level invariants of this profile
 ```
+
+`tests/static-checks.sh` is the part that catches profile regressions without
+hardware: no swap, no core files, suspend/hibernate off, tmpfs session home,
+teardown wired to `shutdown.target`, media locked before the session, no sudo,
+no Nix CLI, camera-only udev, storage controllers blacklisted, no terminal
+binding. It fails closed, so a passing run is a real precondition for flashing
+anything.
 
 Then, on the booted image:
 

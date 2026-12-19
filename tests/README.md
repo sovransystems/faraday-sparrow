@@ -11,6 +11,17 @@ different claims and fail in different ways.
 Run all of these against the **exact ISO hash** you intend to release, and
 record the hash, hardware, and date with the results.
 
+Host-side work comes first and is automated:
+
+```bash
+./tests/run-release-checks.sh faraday-prod   # build + kernel/static checks + evidence file
+./tests/static-checks.sh faraday-prod        # that harness's profile invariants, on their own
+```
+
+`run-release-checks.sh` writes `tests/results/<date>-<config>-<sha>.md`. Attach
+that file (or commit it) with any release decision, then continue below with the
+three runtime tests.
+
 ---
 
 ## A. Stateless reboot test
