@@ -108,17 +108,36 @@ in
     };
 
     # --- Session home is a dedicated tmpfs ----------------------------------
-    fileSystems.${cfg.sessionHome} = {
-      device = "tmpfs";
-      fsType = "tmpfs";
-      options = [
-        "mode=0700"
-        "nosuid"
-        "nodev"
-        "noatime"
-        "size=${cfg.sessionHomeSize}"
-      ];
-    };
+    # Declared as a mount unit, NOT as `fileSystems.${cfg.sessionHome}`.
+    #
+    # Live media replaces the whole `fileSystems` tree:
+    #
+    #   installation-cd-base.nix:
+    #     fileSystems = lib.mkImageMediaOverride config.lib.isoFileSystems;
+    #
+    # `mkImageMediaOverride` is priority 10, so an ordinary definition of a
+    # file system entry is silently discarded - no error, no warning, and the
+    # session home quietly stays a plain directory on the tmpfs root. That is
+    # exactly what the first production build reported:
+    #   FAIL  /home/signer has no explicit filesystem
+    # `systemd.mounts` is not touched by the image-media override, and nixpkgs'
+    # own tmpfs handling (boot.tmp.*) uses it for the same reason.
+    systemd.mounts = [
+      {
+        what = "tmpfs";
+        where = cfg.sessionHome;
+        type = "tmpfs";
+        mountConfig.Options = [
+          "mode=0700"
+          "nosuid"
+          "nodev"
+          "noatime"
+          "size=${cfg.sessionHomeSize}"
+        ];
+        wantedBy = [ "local-fs.target" ];
+        before = [ "display-manager.service" "systemd-tmpfiles-setup.service" ];
+      }
+    ];
 
     # The tmpfs is mounted over the home directory, so its root is owned by
     # root. tmpfiles runs after local-fs.target, i.e. after the mount, and

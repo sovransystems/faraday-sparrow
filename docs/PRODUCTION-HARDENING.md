@@ -19,6 +19,25 @@ What was **not** checked: `nix build` of either image, option types exercised by
 a full evaluation, and everything at runtime. Treat `faraday-prod` as
 compile-candidate code.
 
+### First build result (dev branch, 2026-12-19)
+
+`faraday-prod` built end to end. ISO SHA-256 prefix `adcd1547892d`.
+
+| Check | Result |
+|---|---|
+| `nix build` (ISO) | PASS |
+| `check-kernel-config` | PASS |
+| `check-kernel-artifacts` | PASS (6,283 artifacts inspected) |
+| `check-kernel-hardening` | FAIL — `HIBERNATION`, `KEXEC`, `KEXEC_FILE`, `MAGIC_SYSRQ`, `DEVMEM` enabled; `INIT_ON_FREE_DEFAULT_ON` unset |
+| `static-checks` | 35 pass, 1 fail (`/home/signer has no explicit filesystem`) |
+
+The kernel failures are the known stock-kernel posture (§2 additions, below);
+`INIT_ON_ALLOC_DEFAULT_ON=y` and `PAGE_POISONING=y` are already set by nixpkgs,
+so only the free-side default needs adding.
+
+The single static failure was a real defect in this branch, now fixed — see
+F-M11.
+
 
 Baseline: `e34f633` ("docs: center stateless Sparrow signing workflow").
 
@@ -121,6 +140,26 @@ The image can see the laptop's own NVMe/SATA disks. Nothing mounts them
 automatically, but they are present as block devices, and a root process in the
 session could mount one.
 
+### F-M11 — live media silently discards `fileSystems` entries
+
+`installation-cd-base.nix` does
+
+```nix
+fileSystems = lib.mkImageMediaOverride config.lib.isoFileSystems;
+```
+
+`mkImageMediaOverride` is priority 10, so **any ordinary definition of a file
+system entry on live media is dropped without an error or a warning.** A
+`fileSystems."/home/signer" = { fsType = "tmpfs"; … }` therefore has no effect:
+the session home stays an ordinary directory on the tmpfs root. The first
+production build caught it (`FAIL /home/signer has no explicit filesystem`).
+
+Consequence for anything added later: on live images, express mounts as
+`systemd.mounts` units (which the image-media override does not touch), exactly
+as nixpkgs' own `boot.tmp.*` handling does. The home is now declared that way,
+and `tests/static-checks.sh` accepts either declaration while preferring the
+one that actually works.
+
 ### F-M10 — the memory-sanitization question was open
 
 No `init_on_free`/`init_on_alloc` decision, no `CONFIG_KEXEC`/`CONFIG_HIBERNATION`
@@ -215,7 +254,8 @@ development image, so one verification procedure covers both.
 
 Changes: `nix.enable = false`, `security.sudo.enable = false`,
 `environment.defaultPackages = []`, a kiosk-only `environment.systemPackages`,
-single `signer` user with a tmpfs home, locked console logins, no getty
+single `signer` user with a tmpfs home declared as a `systemd.mounts` entry
+(see F-M11), locked console logins, no getty
 autologin, camera-only udev rules, `hardware.ledger.enable = false`, i3 with no
 terminal/kill/exit bindings and a `$mod+Shift+p` poweroff, internal storage
 controllers blacklisted, and the three modules above enabled.

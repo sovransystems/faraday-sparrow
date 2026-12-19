@@ -128,7 +128,8 @@ in
   '';
 
   # --- 4. Kiosk shell -----------------------------------------------------
-  services.xserver.displayManager.autoLogin.user = lib.mkForce sessionUser;
+  # 25.11 renamed this away from `services.xserver.displayManager`.
+  services.displayManager.autoLogin.user = lib.mkForce sessionUser;
 
   services.xserver.windowManager.i3.configFile = lib.mkForce (
     pkgs.writeText "i3-config-signer" ''

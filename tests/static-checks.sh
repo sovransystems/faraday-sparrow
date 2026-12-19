@@ -60,6 +60,8 @@ json=$(nix eval --json --apply 'c: {
 
   fsNames = builtins.attrNames c.fileSystems;
   homeFs = if c.fileSystems ? "/home/signer" then c.fileSystems."/home/signer" else null;
+  homeMounts = map (m: { inherit (m) where type; })
+    (builtins.filter (m: (m.where or "") == "/home/signer") c.systemd.mounts);
   signerHome = c.users.users.signer.home or null;
   signerPw = c.users.users.signer.initialHashedPassword or null;
   nixosPw = c.users.users.nixos.initialHashedPassword or null;
@@ -101,11 +103,17 @@ done
   && pass "journald is volatile" || fail "journald Storage=volatile missing"
 
 # --- RAM-backed session home ----------------------------------------------
+# The home may be declared as a fileSystems entry or as a mount unit; live
+# media discards the former (mkImageMediaOverride), so the mount unit is the
+# path that actually works there.
 fs_type=$(jq -r '.homeFs // empty | .fsType // empty' <<<"$json")
-if [ -n "$fs_type" ]; then
-  [ "$fs_type" = "tmpfs" ] && pass "$session_home is tmpfs" || fail "$session_home is $fs_type"
+mount_type=$(jq -r '[.homeMounts[] | select(.where == "/home/signer") | .type] | first // empty' <<<"$json")
+if [ "$fs_type" = "tmpfs" ] || [ "$mount_type" = "tmpfs" ]; then
+  pass "$session_home is a dedicated tmpfs"
+elif [ -n "$fs_type$mount_type" ]; then
+  fail "$session_home is '${fs_type:-$mount_type}', expected tmpfs"
 else
-  fail "$session_home has no explicit filesystem (session state may be anywhere)"
+  fail "$session_home has no tmpfs mount (session state may be anywhere)"
 fi
 
 [ "$(jq -r '.signerHome' <<<"$json")" = "$session_home" ] \
