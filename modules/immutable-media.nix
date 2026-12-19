@@ -28,6 +28,7 @@ let
           findutils
           gnugrep
           gawk
+          glibc.bin # getent
           util-linux
         ]
       );
@@ -66,7 +67,7 @@ in
       script = ''
         status=0
         ${lib.concatMapStringsSep "\n" (mp: ''
-          if findmnt -n ${lib.escapeShellArg mp} >/dev/null 2>&1; then
+          if ${pkgs.util-linux}/bin/findmnt -n ${lib.escapeShellArg mp} >/dev/null 2>&1; then
             if ! ${pkgs.util-linux}/bin/mount -o remount,ro ${lib.escapeShellArg mp} 2>/dev/null; then
               echo "faraday-lock-media: could not remount ${mp} read-only" >&2
               status=1

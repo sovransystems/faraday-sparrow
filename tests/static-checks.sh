@@ -14,7 +14,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 
 cfg=${1:-faraday-prod}
-attr=".#nixosConfigurations.${cfg}"
+sys=".#nixosConfigurations.${cfg}"
 session_home="/home/signer"
 
 command -v jq >/dev/null 2>&1 || {
@@ -28,7 +28,7 @@ echo "=========================="
 # The i3 config is a store path, so it is built (trivially) and read here
 # rather than inside the evaluation: `nix eval` does not build dependencies.
 i3_config=$(nix build --no-link --print-out-paths \
-  "${attr}.config.services.xserver.windowManager.i3.configFile") || {
+  "${sys}.config.services.xserver.windowManager.i3.configFile") || {
   echo "static-checks: could not build the i3 config" >&2
   exit 2
 }
@@ -42,11 +42,11 @@ json=$(nix eval --json --apply 'c: {
   sysctl = c.boot.kernel.sysctl;
   kernelParams = c.boot.kernelParams;
 
-  teardownWantedBy = c.systemd.services.faraday-teardown.wantedBy or [];
-  teardownBefore = c.systemd.services.faraday-teardown.before or [];
-  teardownAfter = c.systemd.services.faraday-teardown.after or [];
-  lockMediaWantedBy = c.systemd.services.faraday-lock-media.wantedBy or [];
-  lockMediaBefore = c.systemd.services.faraday-lock-media.before or [];
+  teardownWantedBy = c.systemd.services."faraday-teardown".wantedBy or [];
+  teardownBefore = c.systemd.services."faraday-teardown".before or [];
+  teardownAfter = c.systemd.services."faraday-teardown".after or [];
+  lockMediaWantedBy = c.systemd.services."faraday-lock-media".wantedBy or [];
+  lockMediaBefore = c.systemd.services."faraday-lock-media".before or [];
 
   journald = c.services.journald.extraConfig;
   udevRules = c.services.udev.extraRules;
@@ -64,7 +64,7 @@ json=$(nix eval --json --apply 'c: {
   signerPw = c.users.users.signer.initialHashedPassword or null;
   nixosPw = c.users.users.nixos.initialHashedPassword or null;
   packages = map (p: p.name) c.environment.systemPackages;
-}' "$attr")
+}' "${sys}.config")
 
 n_pass=0
 n_fail=0

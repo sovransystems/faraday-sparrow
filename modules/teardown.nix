@@ -24,6 +24,7 @@ let
           findutils
           gnugrep
           gawk
+          glibc.bin # getent
           procps
           systemd
           util-linux
