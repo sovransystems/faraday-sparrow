@@ -39,6 +39,12 @@ in
   options.faraday.immutableMedia = {
     enable = lib.mkEnableOption "read-only boot media enforcement and media self-test";
 
+    verifyMediaPackage = lib.mkOption {
+      type = lib.types.package;
+      readOnly = true;
+      description = "The faraday-verify-media gate, for the pre-flight service.";
+    };
+
     bootMediaMounts = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ "/iso" ];
@@ -50,6 +56,8 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    faraday.immutableMedia.verifyMediaPackage = verifyMedia;
+
     environment.systemPackages = [ verifyMedia ];
 
     systemd.services.faraday-lock-media = {

@@ -37,10 +37,12 @@ live in `tests/results/archive/` — kept for provenance, never flashed.
 
 Proves: session B knows nothing about session A.
 
-1. Boot the stick, run `verify-airgap` (`FARADAY: SEALED`, exit 0),
-   `faraday-verify-media` (`FARADAY: MEDIA-OK`, exit 0) and
-   `faraday-verify-volatile` (`FARADAY: VOLATILE-OK`, exit 0). The third one is
-   what backs the amnesia claim in `docs/AMNESIA-CLAIM.md`: nothing persistent is
+1. Boot the stick and read the pre-flight block: `network`, `boot media` and
+   `storage` must each say `ok`. Those three lines are
+   `verify-airgap`, `faraday-verify-media` and `faraday-verify-volatile` run
+   automatically before the session starts — the production image has no
+   terminal to run them by hand, and a failed gate refuses to open Sparrow.
+   The storage gate is what backs `docs/AMNESIA-CLAIM.md`: nothing persistent is
    reachable, mounted, swappable or resumable.
 2. Import the **test** seed (SeedQR or words) into Sparrow.
 3. Record where Sparrow put its state:

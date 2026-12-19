@@ -58,6 +58,10 @@ json=$(nix eval --json --apply 'c: {
   gettyAutologin = c.services.getty.autologinUser;
   blacklist = c.boot.blacklistedKernelModules;
 
+  preflight = c.systemd.services ? "faraday-preflight";
+  preflightBefore = c.systemd.services."faraday-preflight".before or [];
+  preflightAfter = c.systemd.services."faraday-preflight".after or [];
+
   fsNames = builtins.attrNames c.fileSystems;
   homeFs = if c.fileSystems ? "/home/signer" then c.fileSystems."/home/signer" else null;
   homeMounts = map (m: { inherit (m) where type; })
@@ -158,6 +162,13 @@ for mod in nvme ahci; do
     && pass "internal storage controller blacklisted: $mod" || fail "$mod not blacklisted"
 done
 
+# Audio: no SOF firmware is shipped, so an unblacklisted DSP driver can only
+# fail probe and print an error at the user. See F-M14.
+for mod in snd_hda_intel snd_sof_pci snd_usb_audio; do
+  has ".blacklist | index(\"$mod\")" \
+    && pass "audio driver blacklisted: $mod" || fail "$mod not blacklisted"
+done
+
 has '[.packages[] | select(startswith("alacritty"))] | length == 0' \
   && pass "no terminal in the image" || fail "alacritty is still installed"
 
@@ -180,6 +191,13 @@ else
 fi
 
 # --- kernel-side expectations --------------------------------------------
+has '.preflight' \
+  && pass "air gap, media and storage gates run at boot" || fail "pre-flight service missing"
+has '.preflightBefore | index("display-manager.service")' \
+  && pass "pre-flight is ordered before the session can start" || fail "pre-flight not ordered before display-manager"
+has '.preflightAfter | index("faraday-lock-media.service")' \
+  && pass "pre-flight runs after the boot medium is locked read-only" || fail "pre-flight may run before the media is locked"
+
 has '.kernelParams | index("noresume")' \
   && pass "noresume kernel parameter present" || fail "noresume kernel parameter missing"
 has '.kernelParams | index("init_on_free=1")' \

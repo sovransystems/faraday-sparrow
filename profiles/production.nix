@@ -23,6 +23,24 @@ let
   sessionUser = "signer";
   policyFile = ../policy/network-kernel-symbols.txt;
 
+  # The gates the user should never have to run by hand. verify-airgap and
+  # faraday-verify-media were already in the image; faraday-verify-volatile was
+  # written but never packaged, so it could not be run at all.
+  verifyAirgap = pkgs.writeShellScriptBin "verify-airgap" (
+    builtins.readFile (pkgs.replaceVars ../verify-airgap { inherit policyFile; })
+  );
+
+  verifyVolatile = pkgs.writeShellScriptBin "faraday-verify-volatile" (
+    builtins.readFile ../scripts/faraday-verify-volatile
+  );
+
+  # Content check of the medium. Content-addressed packaging keeps the common
+  # tools on PATH without depending on the trimmed system profile.
+  usbDigest = pkgs.writeShellScriptBin "faraday-usb-digest" ''
+    export PATH="${lib.makeBinPath (with pkgs; [ coreutils util-linux gnugrep ])}:$PATH"
+    ${builtins.readFile ../scripts/faraday-usb-digest}
+  '';
+
   sessionReport = pkgs.writeShellScriptBin "faraday-session-report" (
     pkgs.replaceVars ../scripts/faraday-session-report {
       pathPkgs = lib.makeBinPath (
@@ -45,6 +63,17 @@ let
     export XDG_CACHE_HOME="$HOME/.cache"
     export XDG_DATA_HOME="$HOME/.local/share"
     mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
+
+    # Fail closed. A gate that failed at boot means this machine is not the
+    # device the user thinks it is, so Sparrow does not open and the reason is
+    # on screen in one sentence.
+    status=$(${pkgs.coreutils}/bin/cat /run/faraday/preflight.status 2>/dev/null || echo MISSING)
+    if [ "$status" != "OK" ]; then
+      ${pkgs.i3}/bin/i3-nagbar -t error -m \
+        "FARADAY: pre-flight $status. Do not sign on this machine. Power it off and report what the boot screen said." &
+      exec ${pkgs.coreutils}/bin/sleep infinity
+    fi
+
     exec ${sparrowPkg}/bin/sparrow "$@"
   '';
 in
@@ -54,6 +83,7 @@ in
     ../modules/teardown.nix
     ../modules/immutable-media.nix
     ../modules/disk-isolation.nix
+    ../modules/preflight.nix
   ];
 
   faraday = {
@@ -68,6 +98,43 @@ in
     };
     immutableMedia.enable = true;
     diskIsolation.enable = true;
+
+    # Three gates, three lines on the console, before anything else can start.
+    preflight = {
+      enable = true;
+      checks = [
+        {
+          name = "airgap";
+          label = "air gap";
+          ok = "SEALED";
+          detail = "no network drivers, no radios, no network daemons";
+          command = "${verifyAirgap}/bin/verify-airgap";
+        }
+        {
+          name = "media";
+          label = "boot USB";
+          ok = "READ-ONLY";
+          detail = "booted from the stick, mounted read-only, no writable overlay";
+          command = "${config.faraday.immutableMedia.verifyMediaPackage}/bin/faraday-verify-media";
+        }
+        {
+          name = "storage";
+          label = "storage";
+          ok = "CLEAN";
+          detail = "no other disk visible, no swap, no hibernate";
+          command = "${verifyVolatile}/bin/faraday-verify-volatile";
+        }
+      ];
+
+      # Not in the default path: reads ~1.3 GiB. Add faraday.verify=1 on the
+      # boot command line (systemd-boot: press 'e') to print the medium's digest
+      # and compare it with what you measured after flashing.
+      digest = {
+        label = "USB digest";
+        command = "${usbDigest}/bin/faraday-usb-digest";
+        kernelFlag = "faraday.verify=1";
+      };
+    };
   };
 
   # --- 1. No runtime tooling to modify the image --------------------------
@@ -92,9 +159,9 @@ in
     pkgs.v4l-utils
     pkgs.zbar
     sessionReport
-    (pkgs.writeShellScriptBin "verify-airgap" (
-      builtins.readFile (pkgs.replaceVars ../verify-airgap { inherit policyFile; })
-    ))
+    verifyAirgap
+    verifyVolatile
+    usbDigest
   ];
 
   # --- 2. Session user, no console access ---------------------------------

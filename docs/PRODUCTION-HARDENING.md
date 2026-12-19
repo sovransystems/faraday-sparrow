@@ -145,6 +145,22 @@ the class of defect rather than the instance:
 Release candidate `1a17d672…`, evidence
 `tests/results/2026-12-19-faraday-prod-1a17d6722f07.md`.
 
+### F-M14 — an audio DSP driver complained at the user on first boot
+
+First hardware boot printed `sof_probe_work failed err: -2` on the console.
+nixpkgs builds the Sound Open Firmware stack as modules (`SND_SOC_SOF_PCI =
+module`), udev loads it on any modern Intel laptop, and it then requests
+`intel/sof/*.ri` firmware that this image deliberately does not ship. Result: a
+probe failure in front of the user, on a device that has no audio use at all.
+
+Fixed by blacklisting the driver family rather than shipping firmware — the
+image stays firmware-free and a plugged-in USB audio device now does nothing.
+`static-checks` asserts three of the names so the blacklist cannot quietly rot.
+
+The lesson is about first boots generally: the console is part of the product,
+and anything printed there is either evidence (the teardown line) or noise that
+makes the user distrust the device.
+
 ### F-M13 — the image hash moves with every commit
 
 The ISO embeds paths from the flake source tree (the scripts

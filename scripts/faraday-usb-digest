@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Faraday Sparrow — digest of the ISO region of the boot medium.
+#
+# Prints the SHA-256 of the block device carrying the mounted ISO, so a tester
+# can compare it with a value they measured on the host after flashing:
+#
+#   sudo sha256sum /dev/sda1        # the partition the ISO filesystem lives in
+#
+# What it proves: the ISO region of the stick has not changed since that
+# measurement. Anything written into it moves this number, which is the point.
+#
+# What it does not prove: that the image is yours. The machine cannot decide
+# that, because the reference value lives on your host, not on the stick. This
+# gate produces evidence for a human to compare, and nothing more.
+#
+# It reads the whole ISO region (about 1.3 GiB, tens of seconds), which is why
+# pre-flight only runs it when the boot command line asks for it.
+set -uo pipefail
+
+dev=${FARADAY_DIGEST_DEV:-}
+
+if [ -z "$dev" ]; then
+  src=$(findmnt -no SOURCE /iso 2>/dev/null || true)
+  case "$src" in
+    /dev/*) dev=$src ;;
+    *)
+      echo "unavailable (no /iso mount)"
+      exit 1
+      ;;
+  esac
+fi
+
+# A regular file is accepted so the hashing path can be exercised off-device.
+if [ ! -b "$dev" ] && [ ! -f "$dev" ]; then
+  echo "unavailable ($dev is not a block device)"
+  exit 1
+fi
+
+bytes=$(blockdev --getsize64 "$dev" 2>/dev/null || echo unknown)
+digest=$(sha256sum "$dev" 2>/dev/null | cut -d' ' -f1)
+
+if [ -z "$digest" ]; then
+  echo "unreadable ($dev)"
+  exit 1
+fi
+
+printf '%s  (%s bytes from %s)\n' "$digest" "$bytes" "$dev"

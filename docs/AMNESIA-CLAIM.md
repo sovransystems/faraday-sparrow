@@ -54,9 +54,20 @@ which is what this project exists to stop relying on.
 
 ## A normal session
 
-1. Plug in the verified stick, boot it, run the boot gates.
-2. Import your seed, sign, close Sparrow.
-3. Shut down, wait for the machine to power off, unplug the stick.
+1. Plug in the verified stick and boot it.
+2. Read three lines on the boot screen: `air gap SEALED`, `boot USB READ-ONLY`,
+   `storage CLEAN`. Nothing to type: a failed gate refuses to open Sparrow and
+   says so in one sentence.
+
+   One limit is worth knowing. These lines describe the machine's *state*: the
+   stick is mounted read-only and is what it booted from, no network hardware is
+   in the kernel, and nothing else persistent is reachable. They cannot prove
+   "this is the exact image you hashed", because any value the machine could
+   compare against would be stored on the same stick it is verifying. Provenance
+   comes from the hash you checked before flashing, which is why that step is not
+   optional.
+3. Import your seed, sign, close Sparrow.
+4. Shut down, wait for the machine to power off, unplug the stick.
 
 That is it. The stick is read-only and the machine has nowhere to write, so a
 normal session needs no special handling and no cleanup ritual. If you have

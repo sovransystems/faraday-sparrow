@@ -221,6 +221,14 @@ in
     "r8169" "r8168" "e1000e" "igb" "ixgbe" "tg3" "bnx2" "atl1c" "alx" "stmmac" "8139cp" "8139too" "forcedeth" "sky2"
     "usbnet" "ax8817x" "ax88179_178a" "cdc_ether" "cdc_eem" "dm9601" "sr9700" "smsc75xx" "smsc95xx" "rndis_host" "cx82310" "kalmia" "qmi_wwan" "sierra" "mcs7830" "rndis_wlan"
     "virtio_net" "vmxnet3" "thunderbolt" "usb4" "ppp_generic" "slip"
+    # Audio is not used on a signer, and nixpkgs builds the Intel DSP driver as
+    # a module. It loads on any modern laptop, fails probe because no SOF
+    # firmware is shipped (by design), and prints
+    # "sof_probe_work failed err: -2" to the console in front of the user.
+    # Blacklisting removes the driver and the error; it also keeps a plugged-in
+    # USB audio device from doing anything.
+    "snd_hda_intel" "snd_hda_codec_hdmi" "snd_sof_pci" "snd_sof_acpi"
+    "snd_usb_audio" "snd_soc_skl" "snd_soc_sst_acpi"
   ];
 
   # --- Minimal initrd: only storage + USB needed to boot ---
@@ -230,7 +238,11 @@ in
   ];
   boot.initrd.kernelModules = [ ];
   boot.initrd.compressor = "zstd";
-  boot.kernelParams = [ "quiet" "loglevel=3" "udev.log_priority=3" ];
+  boot.kernelParams = [ "quiet" "loglevel=3" "udev.log_priority=3" "vt.global_cursor_default=0" ];
+  # Errors stay visible: the teardown result is printed on this console and is
+  # the evidence for test A. Everything below err level stays out of the user's
+  # view.
+  boot.consoleLogLevel = 3;
 
   # --- Kernel hardening (audit F11) ---
   boot.kernel.sysctl = {

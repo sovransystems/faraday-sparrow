@@ -45,16 +45,48 @@ from a session leak.
 Unplug the network cable. Not required by the gates, but it makes
 `verify-airgap` mean what it says.
 
-```bash
-./scripts/verify-airgap          # expect FARADAY: SEALED, exit 0
-./scripts/faraday-verify-media   # expect FARADAY: MEDIA-OK
-./scripts/faraday-verify-volatile # expect FARADAY: VOLATILE-OK, exit 0
+On the production image the gates run automatically before the session starts
+and print three lines on the console:
+
+```text
+==================================================
+  FARADAY SPARROW — pre-flight
+
+  air gap      SEALED       no network drivers, no radios, no network daemons
+  boot USB     READ-ONLY    booted from the stick, mounted read-only, no writable overlay
+  storage      CLEAN        no other disk visible, no swap, no hibernate
+
+--------------------------------------------------
+  READY — starting Sparrow
+==================================================
 ```
 
-- [ ] `FARADAY: SEALED` — **photograph this screen**, it is the only copy
-- [ ] `FARADAY: MEDIA-OK`
-- [ ] `FARADAY: VOLATILE-OK` — no persistent block device but the stick, no
-      writable mount outside RAM, no swap, no hibernate target
+- [ ] photograph that block — it is the evidence for all three gates
+- [ ] if a line reads `FAILED`, the kiosk refuses to open Sparrow and shows the
+      reason; do not sign, power off, and report what the screen said
+- [ ] on the development image (which has a terminal) the same gates are
+      `./scripts/verify-airgap`, `faraday-verify-media`,
+      `faraday-verify-volatile`
+
+Optional, for a tester rather than a normal user: the boot screen can also
+print a digest of the medium's ISO region, for comparison with what you measured
+after flashing. It reads ~1.3 GiB, so it is opt-in — at the systemd-boot menu
+press `e` and add `faraday.verify=1` to the command line:
+
+```text
+  USB digest   <sha256>  (1359609856 bytes from /dev/sda1)
+```
+
+Compare it with `sudo sha256sum /dev/sda1` on the host. A match says the ISO
+region has not changed since you flashed. It does **not** say the image is the
+one you hashed — that comparison is yours to make against
+`faraday-iso.sha256`, because the reference value cannot live on the stick being
+checked.
+
+Note that `usb-immutability.sh baseline` hashes the *whole device*, including the
+ESP and GPT, so its value is different from this one. Both are useful: the
+digest is comparable to a host measurement of the same region, the baseline is
+the before/after comparison for test B.
 
 `VOLATILE-UNSAFE` names the finding; both are worth photographing because the
 difference between them (media read-only vs nothing else reachable) is exactly
