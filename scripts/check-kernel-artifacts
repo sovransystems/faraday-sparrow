@@ -4,7 +4,8 @@ set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 policy="$repo_root/policy/network-kernel-symbols.txt"
 mapping="$repo_root/policy/network-kernel-artifacts.txt"
-attr=".#nixosConfigurations.faraday.config.boot.kernelPackages.kernel.modules.outPath"
+cfg=${1:-faraday-prod}
+attr=".#nixosConfigurations.${cfg}.config.boot.kernelPackages.kernel.modules.outPath"
 
 die() {
     printf "ERROR: %s\n" "$*" >&2

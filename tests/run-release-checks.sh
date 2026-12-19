@@ -9,8 +9,9 @@
 # Usage:
 #   ./tests/run-release-checks.sh [nixosConfiguration]   # default: faraday-prod
 #
-# The harness writes exactly two things: the evidence file under tests/results/
-# and, on a fully passing run, faraday-iso.sha256. Nothing else is touched.
+# The harness writes exactly three things: the evidence file under tests/results/,
+# on a fully passing run faraday-iso.sha256, and the ./result symlink (pointed at
+# the ISO directory so `dd if=result/iso/*.iso` cannot pick up a stale image).
 set -uo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -52,13 +53,35 @@ run_check() {
 
 # --- 1. build -------------------------------------------------------------
 echo "== build .#nixosConfigurations.${cfg}.config.system.build.isoImage"
-if nix build -L --show-trace ".#nixosConfigurations.${cfg}.config.system.build.isoImage" 2>&1 | sed 's/^/   /'; then
+iso_attr=".#nixosConfigurations.${cfg}.config.system.build.isoImage"
+build_log=$(mktemp)
+build_out=$(mktemp)
+# Read the output path from nix rather than from ./result: ./result is a shared,
+# overwritable symlink, and the check scripts used to point it at a kernel config
+# file. A stale ./result is worse than a missing one, because it flashes an
+# older image without complaining.
+# stdout carries the output path (and nothing else); stderr carries the build
+# log. Keeping them apart means the path is not "the last line of a log".
+if nix build -L --show-trace --print-out-paths "$iso_attr" >"$build_out" 2>"$build_log"; then
+  iso_dir=$(tail -n1 "$build_out")
+  # Build logs go to the console during the run but only the tail is kept in the
+  # evidence file: a cold kernel build is tens of thousands of lines, and an
+  # unreadable evidence file is not evidence.
+  tail -n 40 "$build_log" | sed 's/^/   /'
+  echo "   (full log: keep the terminal output or re-run with tee; last 40 lines above)"
+  logs+=("### nix build — output" "" '```text' "$(tail -n 40 "$build_log")" '```' "")
   table+=("| nix build | PASS |")
 else
+  iso_dir=""
+  tail -n 80 "$build_log" | sed 's/^/   /' >&2
   table+=("| nix build | FAIL |")
-  echo "static-checks: build failed; stopping here" >&2
+  logs+=("### nix build — output" "" '```text' "$(tail -n 80 "$build_log")" '```' "")
+  echo "== build failed; the checks below would test a previous image" >&2
   n_fail=$((n_fail + 1))
 fi
+
+iso=""
+[ -n "${iso_dir:-}" ] && iso=$(ls "$iso_dir"/iso/*.iso 2>/dev/null | head -n1 || true)
 
 iso=$(ls result/iso/*.iso 2>/dev/null | head -n1 || true)
 if [ -n "$iso" ]; then
@@ -70,8 +93,8 @@ else
 fi
 
 # --- 2. checks ------------------------------------------------------------
-run_check "check-kernel-config" ./scripts/check-kernel-config
-run_check "check-kernel-artifacts" ./scripts/check-kernel-artifacts
+run_check "check-kernel-config" ./scripts/check-kernel-config "$cfg"
+run_check "check-kernel-artifacts" ./scripts/check-kernel-artifacts "$cfg"
 run_check "check-kernel-hardening" ./scripts/check-kernel-hardening "$cfg"
 run_check "static-checks" ./tests/static-checks.sh "$cfg"
 
@@ -135,7 +158,9 @@ if [ "$n_fail" -eq 0 ] && [ -n "$sha" ]; then
     echo "# evidence: $out"
     echo "$sha  $iso_name"
   } >faraday-iso.sha256
+  ln -sfn "$iso_dir" result
   echo "== faraday-iso.sha256 rewritten; commit it together with the evidence file"
+  echo "== flash with: sudo dd if=$iso of=/dev/sdX bs=4M status=progress conv=fsync"
   if ! grep -q "$sha" README.md 2>/dev/null || ! grep -q "$sha" SECURITY_AUDIT.md 2>/dev/null; then
     echo "== NOTE: README.md and/or SECURITY_AUDIT.md still quote an older hash."
     echo "   Update both to $sha; static-checks will keep failing until they agree."

@@ -4,15 +4,21 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 
+cfg=${1:-faraday-prod}
 policy="policy/network-kernel-symbols.txt"
 [[ -r "$policy" ]] || { echo "Missing $policy" >&2; exit 2; }
 
-echo "Building the Faraday kernel configuration (not the kernel)..."
-nix build -L --show-trace \
-  .#nixosConfigurations.faraday.config.boot.kernelPackages.kernel.configfile
+attr=".#nixosConfigurations.${cfg}.config.boot.kernelPackages.kernel.configfile"
 
-config=$(nix eval --raw \
-  .#nixosConfigurations.faraday.config.boot.kernelPackages.kernel.configfile)
+echo "Building the Faraday kernel configuration for $cfg (not the kernel)..."
+# --no-link matters: without it this replaces ./result, and the ISO directory
+# that `dd if=result/iso/*.iso` depends on disappears. Worse, a stale ./result
+# can still hold an older image, so the failure is a wrong image flashed rather
+# than a missing file.
+config=$(nix build --no-link --print-out-paths --show-trace "$attr") || {
+  echo "FAIL: could not build $attr" >&2
+  exit 2
+}
 [[ -r "$config" ]] || { echo "Unreadable kernel config: $config" >&2; exit 2; }
 
 status=0
