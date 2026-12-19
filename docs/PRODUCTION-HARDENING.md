@@ -119,20 +119,31 @@ starts a *new* session with the old one's RAM still in place. Nothing stops
 Sparrow on shutdown, nothing verifies the JVM exited, nothing clears the
 session home.
 
-### F-M8 — the release evidence does not agree with itself
+### F-M8 — the release evidence did not agree with itself — RESOLVED
 
-`faraday-iso.sha256` records:
+Three artefacts told three stories about which image was tested:
+`faraday-iso.sha256` recorded `72b5d4a2…`, `README.md` and `SECURITY_AUDIT.md`
+both published `9ec2effd…`, and `flake.nix` described the nixpkgs pin as
+"nixos-25.11 @ 2026-12-17" while the pinned rev `b6018f87` is the very rev in the
+ISO filename `25.11.20260630.b6018f8`. Only the third of those was a
+misunderstanding rather than a stale number: `25.11.20260630.b6018f8` is a
+nixpkgs *version string*, not a date, so it does not move when the pin does.
 
-```
-72b5d4a2…  result/iso/nixos-minimal-25.11.20260630.b6018f8-x86_64-linux.iso
-```
+Resolved by making the hash machine-generated and machine-checked, which removes
+the class of defect rather than the instance:
 
-while `README.md:142` and `SECURITY_AUDIT.md:22` both publish
-`9ec2effd…`, and `flake.nix` describes the nixpkgs pin as "nixos-25.11 @
-2026-12-17" while the recorded ISO filename embeds `20260630.b6018f8`. Three
-artifacts, three different stories about which image was tested. Fix this before
-publishing any hardening claim; a hash that does not match its own ISO is a
-release-process defect, not a documentation nit.
+- `tests/run-release-checks.sh` rewrites `faraday-iso.sha256` — hash, ISO name,
+  commit, branch, date, size and the evidence path — at the end of a fully
+  passing run. A failing run never touches it, so an unverified hash cannot
+  displace a known-good record.
+- `tests/static-checks.sh` fails if `README.md` or `SECURITY_AUDIT.md` stop
+  quoting the hash in `faraday-iso.sha256`. Drift now breaks the build gate
+  instead of surfacing months later.
+- `flake.nix`'s pin comment states the rev and its version string, and says
+  explicitly that the string is not a date.
+
+Release candidate `1a17d672…`, evidence
+`tests/results/2026-12-19-faraday-prod-1a17d6722f07.md`.
 
 ### F-M9 — no internal-disk isolation
 
@@ -388,8 +399,9 @@ sentence has a matching evidence row.
 
 Priority order follows the plan's own sequence.
 
-1. **Fix the release evidence (F-M8)** — one hash, one filename, one commit, in
-   `faraday-iso.sha256`, `README.md` and `SECURITY_AUDIT.md`.
+1. ~~**Fix the release evidence (F-M8)**~~ — done. One generated hash in
+   `faraday-iso.sha256`, cross-checked against `README.md` and
+   `SECURITY_AUDIT.md` by `static-checks`, so they cannot disagree again.
 2. **Build `faraday-prod`, boot it, run `verify-airgap` and
    `faraday-verify-media`.** Expect `MEDIA-UNSAFE` on the first boot if `/iso`
    is not in fact mounted read-only; `faraday-lock-media` is designed to fix

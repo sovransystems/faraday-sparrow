@@ -1,0 +1,12 @@
+ISO: 9ec2effd065de3dc8f3e6f3ed52c939eb52fa0853274630fd22c553a6acc9873
+ISO store output: /nix/store/xch61bxyr3dlxaqxff6jqm716h3k1kdq-nixos-minimal-25.11.20260630.b6018f8-x86_64-linux.iso
+Kernel source baseline: 9c66dea053fe171c1b1e8424ae69d6ff2fa8bd86
+Artifact checker commit: d08084f5be8733c56cbc81aa1680326702bf2950
+Canonical kernel policy: PASS
+Squashfs module payload: PASS (79 artifacts; 47 audited relations)
+Initrd module payload: PASS (79 artifacts; 47 audited relations)
+EFI payload: no Linux kernel modules
+Negative control: PASS (synthetic ppp_generic.ko.xz returned status 1)
+Scope: mapped prohibited module artifacts only
+Exclusions: root-assisted or replacement module loading and documented threat-model residuals
+Runtime note: this exact canonical-policy ISO has not received a new QEMU/hardware run in this session

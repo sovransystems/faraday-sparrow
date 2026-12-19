@@ -17,10 +17,18 @@ The detailed pre-build review remains available in Git history.
 
 ## Release candidate
 
+`faraday-iso.sha256` is the authoritative record; the value below is checked
+against it by `tests/static-checks.sh`.
+
 ```text
-ISO SHA-256:
-9ec2effd065de3dc8f3e6f3ed52c939eb52fa0853274630fd22c553a6acc9873
+ISO: nixos-minimal-25.11.20260630.b6018f8-x86_64-linux.iso
+ISO SHA-256: 1a17d6722f0772b7786db95e0522b46366e0b79a4a256db1c02f338570ad0630
+Evidence: tests/results/2026-12-19-faraday-prod-1a17d6722f07.md
 ```
+
+Runtime gates (`verify-airgap`, `faraday-verify-media`, tests A and B) are still
+open for this hash. This section records a host-checked candidate, not a
+verified release.
 
 ## Verification evidence
 

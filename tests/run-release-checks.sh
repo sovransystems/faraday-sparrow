@@ -9,7 +9,8 @@
 # Usage:
 #   ./tests/run-release-checks.sh [nixosConfiguration]   # default: faraday-prod
 #
-# The harness never edits tracked files; it only writes into tests/results/.
+# The harness writes exactly two things: the evidence file under tests/results/
+# and, on a fully passing run, faraday-iso.sha256. Nothing else is touched.
 set -uo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -115,6 +116,31 @@ out="tests/results/${ts%%T*}-${cfg}-${sha:0:12}${sha:+}.md"
 } >"$out"
 
 echo "== evidence written to $out"
+
+# --- 4. authoritative hash ------------------------------------------------
+# faraday-iso.sha256 is what README/SECURITY_AUDIT quote and what gets flashed.
+# Rewrite it only when the whole run passed: a failing build must never replace
+# a known-good record with an unverified hash.
+if [ "$n_fail" -eq 0 ] && [ -n "$sha" ]; then
+  {
+    echo "# Faraday Sparrow — authoritative release image hash."
+    echo "# Written by tests/run-release-checks.sh on a fully passing run."
+    echo "# Do not hand-edit: regenerate instead of patching the hex string."
+    echo "#"
+    echo "# configuration: $cfg"
+    echo "# branch: $branch"
+    echo "# commit: $rev"
+    echo "# date: $ts"
+    echo "# size: $size"
+    echo "# evidence: $out"
+    echo "$sha  $iso_name"
+  } >faraday-iso.sha256
+  echo "== faraday-iso.sha256 rewritten; commit it together with the evidence file"
+  if ! grep -q "$sha" README.md 2>/dev/null || ! grep -q "$sha" SECURITY_AUDIT.md 2>/dev/null; then
+    echo "== NOTE: README.md and/or SECURITY_AUDIT.md still quote an older hash."
+    echo "   Update both to $sha; static-checks will keep failing until they agree."
+  fi
+fi
 if [ "$n_fail" -eq 0 ]; then
   echo "== RESULT: host-side checks passed (runtime gates still open)"
   exit 0

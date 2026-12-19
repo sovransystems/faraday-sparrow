@@ -2,7 +2,10 @@
   description = "Faraday Sparrow — full Sparrow on an amnesic USB. No radios in the kernel.";
 
   inputs = {
-    # Pinned to commit (SECURITY_AUDIT.md F5) — nixos-25.11 @ 2026-12-17.
+    # Pinned to commit (SECURITY_AUDIT.md F5) — nixpkgs release-25.11 rev
+    # b6018f87, whose version string is 25.11.20260630.b6018f8. That string is
+    # the same one embedded in the ISO filename; it is a nixpkgs version, not a
+    # date, so it will not move when the pin does.
     # To update: pick the new branch commit deliberately, rebuild, re-verify.
     nixpkgs.url = "github:NixOS/nixpkgs/b6018f87da91d19d0ab4cf979885689b469cdd41";
 

@@ -18,9 +18,14 @@ Host-side work comes first and is automated:
 ./tests/static-checks.sh faraday-prod        # that harness's profile invariants, on their own
 ```
 
-`run-release-checks.sh` writes `tests/results/<date>-<config>-<sha>.md`. Attach
-that file (or commit it) with any release decision, then continue below with the
-three runtime tests.
+`run-release-checks.sh` writes `tests/results/<date>-<config>-<sha>.md` and, on a
+fully passing run, rewrites `faraday-iso.sha256`. Commit both together with any
+release decision, then continue below with the three runtime tests.
+
+`faraday-iso.sha256` is the authoritative record of the image under test:
+`README.md` and `SECURITY_AUDIT.md` quote it, and `static-checks.sh` fails if
+they stop agreeing with it. Superseded candidates and their verification notes
+live in `tests/results/archive/` — kept for provenance, never flashed.
 
 ---
 

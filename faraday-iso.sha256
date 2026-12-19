@@ -1,1 +1,11 @@
-72b5d4a2fbe5e00929fcec7eb58eb88102aa83d92f34ada6a4114c1bdea65882  result/iso/nixos-minimal-25.11.20260630.b6018f8-x86_64-linux.iso
+# Faraday Sparrow — authoritative release image hash.
+# Written by tests/run-release-checks.sh on a fully passing run.
+# Do not hand-edit: regenerate instead of patching the hex string.
+#
+# configuration: faraday-prod
+# branch: dev
+# commit: 027e028
+# date: 2026-12-19T20:14:26Z
+# size: 1.3G
+# evidence: tests/results/2026-12-19-faraday-prod-1a17d6722f07.md
+1a17d6722f0772b7786db95e0522b46366e0b79a4a256db1c02f338570ad0630  nixos-minimal-25.11.20260630.b6018f8-x86_64-linux.iso
