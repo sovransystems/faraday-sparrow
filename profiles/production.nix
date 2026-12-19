@@ -1,0 +1,171 @@
+# Faraday Sparrow — production profile.
+#
+# Layered on top of ./configuration.nix (which stays the development profile).
+# Build it with:
+#
+#   nix build .#nixosConfigurations.faraday-prod.config.system.build.isoImage
+#
+# What this profile changes, relative to the development image:
+#
+#   1. no terminal, no package manager, no sudo, no installer tooling
+#   2. a dedicated session user with a RAM-backed home, console logins locked
+#   3. device permissions narrowed to the camera only
+#   4. internal disks kept out of the kernel's block layer
+#   5. RAM-only session state, read-only boot media, explicit teardown
+#
+# What it does not change: the kernel network policy, the air-gap release gate
+# (`verify-airgap`), and the artifacts policy. Those stay identical to the
+# development image so that one verification procedure covers both.
+{ config, lib, pkgs, inputs, ... }:
+
+let
+  sparrowPkg = inputs.btc-clients-nix.packages.${pkgs.system}.sparrow;
+  sessionUser = "signer";
+  policyFile = ../policy/network-kernel-symbols.txt;
+
+  sessionReport = pkgs.writeShellScriptBin "faraday-session-report" (
+    pkgs.replaceVars ../scripts/faraday-session-report {
+      pathPkgs = lib.makeBinPath (
+        with pkgs;
+        [
+          coreutils
+          findutils
+          gawk
+          util-linux
+        ]
+      );
+    }
+  );
+
+  # Sparrow is launched only through this wrapper, so the session has exactly
+  # one entry point and no shell.
+  sparrowSession = pkgs.writeShellScriptBin "faraday-sparrow" ''
+    export HOME=${config.faraday.volatileState.sessionHome}
+    export XDG_CONFIG_HOME="$HOME/.config"
+    export XDG_CACHE_HOME="$HOME/.cache"
+    export XDG_DATA_HOME="$HOME/.local/share"
+    mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
+    exec ${sparrowPkg}/bin/sparrow "$@"
+  '';
+in
+{
+  imports = [
+    ../modules/volatile-state.nix
+    ../modules/teardown.nix
+    ../modules/immutable-media.nix
+    ../modules/disk-isolation.nix
+  ];
+
+  faraday = {
+    volatileState = {
+      enable = true;
+      sessionHome = "/home/${sessionUser}";
+      sessionUser = sessionUser;
+    };
+    teardown = {
+      enable = true;
+      sessionUser = sessionUser;
+    };
+    immutableMedia.enable = true;
+    diskIsolation.enable = true;
+  };
+
+  # --- 1. No runtime tooling to modify the image --------------------------
+  # nix.enable = false removes the Nix CLI and nix-daemon from the image
+  # (nixpkgs: nixos/modules/services/system/nix-daemon.nix); the store stays.
+  nix.enable = lib.mkForce false;
+
+  # perl/rsync/strace are irrelevant to a signing session.
+  environment.defaultPackages = lib.mkForce [ ];
+
+  security.sudo.enable = lib.mkForce false;
+
+  # Keep only what the kiosk needs: this drops the installer tooling and the
+  # development terminal added by ./configuration.nix.
+  #
+  # v4l-utils and zbar are kept on purpose. They are the V4L2/QR userland that
+  # the camera path may depend on, and camera operation cannot be verified
+  # without the target hardware. Remove them only after test A on hardware
+  # shows QR scanning still works without them.
+  environment.systemPackages = lib.mkForce [
+    sparrowPkg
+    pkgs.v4l-utils
+    pkgs.zbar
+    sessionReport
+    (pkgs.writeShellScriptBin "verify-airgap" (
+      builtins.readFile (pkgs.replaceVars ../verify-airgap { inherit policyFile; })
+    ))
+  ];
+
+  # --- 2. Session user, no console access ---------------------------------
+  users.groups.${sessionUser} = { };
+
+  users.users.${sessionUser} = {
+    isNormalUser = true;
+    group = sessionUser;
+    extraGroups = [ "video" ];
+    home = "/home/${sessionUser}";
+    # Locked password: the graphical session is reached by autologin only.
+    # ('!' is not a valid crypt hash, so password logins fail closed.)
+    initialHashedPassword = lib.mkForce "!";
+  };
+
+  # The development account keeps existing (the installer profile creates it)
+  # but cannot be logged into.
+  users.users.nixos.initialHashedPassword = lib.mkForce "!";
+
+  services.getty.autologinUser = lib.mkForce null;
+  services.getty.helpLine = lib.mkForce "";
+
+  # --- 3. Device permissions: camera only --------------------------------
+  # No hardware-wallet support in this profile: the workflow is SeedQR in,
+  # PSBT QR out. That removes hidraw/usb-serial access and the broad
+  # `SUBSYSTEM=="usb", TAG+="uaccess"` rule from the development image.
+  hardware.ledger.enable = lib.mkForce false;
+
+  services.udev.extraRules = lib.mkForce ''
+    KERNEL=="video*", GROUP="video", MODE="0660"
+  '';
+
+  # --- 4. Kiosk shell -----------------------------------------------------
+  services.xserver.displayManager.autoLogin.user = lib.mkForce sessionUser;
+
+  services.xserver.windowManager.i3.configFile = lib.mkForce (
+    pkgs.writeText "i3-config-signer" ''
+      set $mod Mod4
+      font pango:monospace 10
+
+      # No terminal binding, no window-kill binding, no "exit i3" binding.
+      bindsym $mod+f fullscreen toggle
+
+      # Power off through logind (polkit allows the active local session).
+      # This is the normal teardown entry point.
+      bindsym $mod+Shift+p exec ${pkgs.systemd}/bin/systemctl poweroff
+
+      exec --no-startup-id ${sparrowSession}/bin/faraday-sparrow
+
+      for_window [class="Sparrow"] fullscreen enable
+    ''
+  );
+
+  # --- 5. Additional hardening -------------------------------------------
+  # Only differences from ./configuration.nix: sysctl keys may be defined once,
+  # and the shared keys already live there.
+  boot.kernel.sysctl = {
+    "kernel.yama.ptrace_scope" = lib.mkForce 3; # dev image: 1
+    "kernel.randomize_va_space" = 2;
+  };
+
+  # No remote or local maintenance paths.
+  services.openssh.enable = lib.mkForce false;
+  networking.firewall.enable = lib.mkForce false; # no network stack to filter
+
+  # Journald is volatile (see modules/volatile-state.nix); nothing is written
+  # to disk by the system.
+  services.journald.extraConfig = ''
+    ForwardToSyslog=no
+    ForwardToKMsg=no
+  '';
+
+  system.stateVersion = lib.mkDefault "25.11";
+}

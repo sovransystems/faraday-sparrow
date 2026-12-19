@@ -1,0 +1,330 @@
+# Production hardening: status against the read-only-USB plan
+
+**Status: unbuilt and untested.** Everything in `modules/`, `profiles/`,
+`scripts/faraday-*` and `tests/` on this branch is code and procedure, not
+evidence. Per `AGENTS.md`, the release gate (`verify-airgap` →
+`FARADAY: SEALED`) still has to be run against the exact resulting ISO hash
+before any of it is treated as real.
+
+What *was* checked while writing it:
+
+- every `.nix` file in the tree parses (`nix-instantiate --parse`);
+- a partial module-merge evaluation against nixpkgs `release-25.11` (the pinned
+  commit is not publicly resolvable from this environment) found one real
+  defect, a `boot.kernel.sysctl` key defined in both `configuration.nix` and
+  `profiles/production.nix`; it is fixed;
+- the shell scripts pass `bash -n`.
+
+What was **not** checked: `nix build` of either image, option types exercised by
+a full evaluation, and everything at runtime. Treat `faraday-prod` as
+compile-candidate code.
+
+
+Baseline: `e34f633` ("docs: center stateless Sparrow signing workflow").
+
+---
+
+## 1. What the current image already satisfies
+
+The plan's layers are not all new work. Against `configuration.nix`:
+
+| Plan layer | Requirement | Current state | Where |
+|---|---|---|---|
+| 1 | Boot media not used as a wallet database | Live root is tmpfs, store is `squashfs` + tmpfs overlay; no persistence partition exists | nixpkgs `iso-image.nix` (`config.lib.isoFileSystems`), `configuration.nix:248-250` |
+| 1 | No writable overlay on the USB | True by construction: the only writable layer is `/nix/.rw-store` (tmpfs) | as above |
+| 2 | No swap | `swapDevices = [ ]` | `configuration.nix:249` |
+| 2 | Volatile logs | `journald Storage=volatile` | `configuration.nix:156` |
+| 2 | No auto-mounting | `services.udisks2.enable = false`; no GVFS/automount daemons | `configuration.nix:151` |
+| 2 | `/tmp` in RAM | `boot.tmpOnTmpfs = true` (renamed alias for `boot.tmp.useTmpfs` in 25.11; still works) | `configuration.nix:250` |
+| 3 | Sparrow writes stay in RAM | Its store (`~/.sparrow`) lives under a home that is on the tmpfs root | implicit |
+| 5 | Network reduction | Kernel policy + `verify-airgap` | `configuration.nix:41-133`, `verify-airgap` |
+
+The gap is not the architecture. It is **enforcement, teardown, and evidence**,
+plus the development-mode access that the audit already records as residual.
+
+---
+
+## 2. Findings
+
+These are things the plan asks for that the repository does not currently do,
+verified against the files in this tree.
+
+### F-M1 — the boot medium's read-only status was never asserted
+
+nixpkgs mounts the ISO at `/iso` with **no `ro` option**
+(`iso-image.nix`: `"/iso" = mkImageMediaOverride { device = …; neededForBoot = true; noCheck = true; }`).
+Whether that ends up read-only depends on the filesystem driver, not on policy.
+There is no runtime check, and `verify-airgap` covers networking only.
+
+### F-M2 — no immutability test exists
+
+Nothing in the repository hashes the stick before and after a session, so "the
+USB does not become storage" was an architectural argument, not a measurement.
+`SECURITY_AUDIT.md` lists "writes to attached storage" as an accepted residual,
+which is honest — but it means the claim cannot be promoted without a test.
+
+### F-M3 — session writes are unaudited
+
+No tooling answers "what did this session write, and to which filesystem?".
+Sparrow's own persistence (`~/.sparrow` config, wallet folder, logs, plus JVM
+preference files) is inside tmpfs, but nothing demonstrates that.
+
+### F-M4 — development access is still present
+
+Per `SECURITY_AUDIT.md` F6, the image keeps a terminal (`$mod+t` → alacritty,
+`configuration.nix:228`), `sudo` with `wheelNeedsPassword`, empty-password
+`nixos` login inherited from `installation-device.nix`, installer tooling, and
+the Nix CLI (`nix.enable` defaults true). `hardware.ledger.enable = true` and
+`SUBSYSTEM=="usb", TAG+="uaccess"` (lines 175-180) give the seat user raw USB
+access.
+
+### F-M5 — suspend and hibernation were not disabled
+
+`swapDevices = [ ]` removes hibernation *targets*, but nothing sets
+`systemd.sleep.extraConfig`, and logind still suspends on lid close by default.
+A closed lid pauses a session with the seed in volatile memory and resumes it
+unlocked. The kernel also still advertises hibernation support unless
+`CONFIG_HIBERNATION` is off (it is not in the current kernel section).
+
+### F-M6 — core dumps were not disabled
+
+No `systemd.coredump` setting, no `kernel.core_pattern`, no `LimitCORE`, no
+`fs.suid_dumpable`. A JVM crash writes a heap image somewhere; today "somewhere"
+happens to be volatile, but that is an accident of layout, not a setting.
+
+### F-M7 — closing the window is the only teardown, and the kiosk restarts
+
+`$mod+q kill` (`configuration.nix:229`) kills Sparrow while the session stays
+alive; `$mod+Shift+e exit` exits i3, which returns to lightdm autologin and
+starts a *new* session with the old one's RAM still in place. Nothing stops
+Sparrow on shutdown, nothing verifies the JVM exited, nothing clears the
+session home.
+
+### F-M8 — the release evidence does not agree with itself
+
+`faraday-iso.sha256` records:
+
+```
+72b5d4a2…  result/iso/nixos-minimal-25.11.20260630.b6018f8-x86_64-linux.iso
+```
+
+while `README.md:142` and `SECURITY_AUDIT.md:22` both publish
+`9ec2effd…`, and `flake.nix` describes the nixpkgs pin as "nixos-25.11 @
+2026-12-17" while the recorded ISO filename embeds `20260630.b6018f8`. Three
+artifacts, three different stories about which image was tested. Fix this before
+publishing any hardening claim; a hash that does not match its own ISO is a
+release-process defect, not a documentation nit.
+
+### F-M9 — no internal-disk isolation
+
+The image can see the laptop's own NVMe/SATA disks. Nothing mounts them
+automatically, but they are present as block devices, and a root process in the
+session could mount one.
+
+### F-M10 — the memory-sanitization question was open
+
+No `init_on_free`/`init_on_alloc` decision, no `CONFIG_KEXEC`/`CONFIG_HIBERNATION`
+review, and no check that the release gate's `/proc/config.gz` dependency
+(`CONFIG_IKCONFIG_PROC`) is actually satisfied. `verify-airgap` fails closed if
+it is missing, which is correct, but nothing catches it at build time.
+
+---
+
+## 3. What this branch adds
+
+```
+modules/volatile-state.nix      RAM-only state: no swap/suspend/hibernate,
+                                core dumps off, tmpfs session home,
+                                bounded volatile journald, init_on_free
+modules/teardown.nix            faraday-teardown.service (late shutdown unit)
+modules/immutable-media.nix     faraday-lock-media.service (remount ro) +
+                                faraday-verify-media
+modules/disk-isolation.nix      keep internal NVMe/SATA/SD controllers out
+                                of the block layer
+profiles/production.nix         composes the above; kiosk profile with no
+                                terminal, no sudo, no nix, camera-only udev
+scripts/faraday-teardown        the teardown implementation
+scripts/faraday-verify-media    media/statelessness self-test (read-only)
+scripts/faraday-session-report  "what did this session write, and where?"
+scripts/check-kernel-hardening  IKCONFIG_PROC, HIBERNATION, KEXEC, allocator
+tests/usb-immutability.sh       host-side byte-level stick baseline/verify
+tests/README.md                 tests A (stateless), B (immutability), C (remanence)
+```
+
+### 3.1 Read-only media, enforced rather than assumed
+
+`faraday-lock-media.service` remounts `/iso` read-only before
+`display-manager.service`, and `faraday-verify-media` fails if any non-loop
+block device is mounted read-write, if `/nix/.rw-store` is not tmpfs, if the
+session home is not tmpfs, if swap exists, if the kernel advertises a hibernation
+target, or if a persistence-style partition label appears. That last check is the
+one that catches "someone added a persistence partition to the stick".
+
+### 3.2 Teardown
+
+One implementation, two entry points. The shutdown unit is pulled in by
+`shutdown.target` so it fires on `poweroff`, `reboot`, the power key and
+logind alike; the kiosk's normal path is `systemctl poweroff` (polkit allows an
+active local session, so no sudo and no setuid helper is needed).
+
+Deliberate deviation from the plan's unit-ordering sketch: teardown terminates
+the session **by process match**, not by depending on `After=` ordering against
+Sparrow. Ordering between a start job and other units' stop jobs is easy to get
+subtly wrong, and it silently breaks if Sparrow's launcher changes. The sequence
+is still the plan's:
+
+1. stop a supervised `faraday-sparrow.service` if one exists,
+2. SIGTERM session processes, wait `GRACE` seconds, SIGKILL,
+3. verify no session process remains (logged `OK:`/`FAIL:`),
+4. `loginctl terminate-user`, then discard the session home contents and the
+   session user's `/tmp` entries,
+5. `sync` and `echo 3 > /proc/sys/vm/drop_caches`,
+6. report `FARADAY: TEARDOWN-COMPLETE` or `TEARDOWN-INCOMPLETE`.
+
+The unit always exits 0. A teardown bug must not be able to block poweroff,
+because poweroff is the control that actually ends the session.
+
+### 3.3 What `drop_caches` is and is not
+
+Writing `3` to `/proc/sys/vm/drop_caches` frees clean page cache, dentries and
+inodes. It does not touch dirty pages, anonymous memory, slab objects, the JVM
+heap, or anything already copied off the machine. It is in the teardown because
+it reduces residue, and it is documented as residue reduction, not erasure.
+
+`init_on_free=1` is the stronger primitive: freed pages and slabs are zeroed
+before reuse, which narrows the window in which a power-off leaves readable
+secret material. It costs throughput, and on this kernel it only takes effect
+with `CONFIG_INIT_ON_FREE_DEFAULT_ON` support — hence
+`scripts/check-kernel-hardening`. To make it a build-time property rather than a
+command-line hope, add to the `structuredExtraConfig` block in
+`configuration.nix`:
+
+```nix
+INIT_ON_FREE_DEFAULT_ON = yes;
+INIT_ON_ALLOC_DEFAULT_ON = no;   # =yes costs measurable throughput; decide deliberately
+```
+
+**Kernel-block changes require a rebuild plus a fresh release-gate run**
+(`AGENTS.md`). This branch does not modify the kernel section.
+
+### 3.4 Production profile
+
+`nixosConfigurations.faraday-prod` = `configuration.nix` + `profiles/production.nix`.
+The kernel policy, `verify-airgap`, and the artifact policy are identical to the
+development image, so one verification procedure covers both.
+
+Changes: `nix.enable = false`, `security.sudo.enable = false`,
+`environment.defaultPackages = []`, a kiosk-only `environment.systemPackages`,
+single `signer` user with a tmpfs home, locked console logins, no getty
+autologin, camera-only udev rules, `hardware.ledger.enable = false`, i3 with no
+terminal/kill/exit bindings and a `$mod+Shift+p` poweroff, internal storage
+controllers blacklisted, and the three modules above enabled.
+
+Trade-off, stated plainly: this profile is **SeedQR-only**. No hardware-wallet
+support, no terminal, no diagnostics. If you need to plug in a Jade or a Ledger,
+or to poke at the image, stay on the development profile.
+
+---
+
+## 4. Build and check
+
+```bash
+# new code only; the development image is unchanged
+nix build -L .#nixosConfigurations.faraday-prod.config.system.build.isoImage
+sha256sum result/iso/*.iso
+
+./scripts/check-kernel-config          # network policy (unchanged)
+./scripts/check-kernel-artifacts       # module artifacts (unchanged)
+./scripts/check-kernel-hardening faraday-prod
+```
+
+Then, on the booted image:
+
+```bash
+ip link                 # lo only
+verify-airgap           # FARADAY: SEALED, exit 0   <- release gate
+faraday-verify-media    # FARADAY: MEDIA-OK, exit 0  <- new
+faraday-session-report  # all writes inside RAM-backed paths
+```
+
+and follow `tests/README.md` for tests A, B and C.
+
+---
+
+## 5. Claim status
+
+| Claim | Support | Status |
+|---|---|---|
+| The stick holds the environment, not the wallet | no persistence partition; RAM root; verified by test B | **untested** |
+| Each session runs in volatile state and is discarded at shutdown | tmpfs home + teardown + test A | **untested** |
+| The boot medium is not written during a session | `faraday-lock-media` + test B | **untested** |
+| No swap, no hibernation target | module + `faraday-verify-media` | **untested** |
+| Freed memory is zeroed before reuse | `init_on_free=1` (needs kernel symbol) | **partially implementable** |
+| Memory is securely erased at poweroff | nothing here supports this | **do not claim** |
+| Malware cannot copy secrets out during a session | no such control | **do not claim** |
+
+The strongest statement that this design can support once tests A/B/C pass is
+still the plan's own:
+
+> **The signer USB holds the environment, not your wallet. Each session runs in
+> volatile state and is discarded at shutdown. Close Sparrow, power off
+> completely, and then remove the USB.**
+
+Add "verified by test A/B/C against ISO `<hash>` on `<hardware>`" only when that
+sentence has a matching evidence row.
+
+---
+
+## 6. Residual risks this does not address
+
+- **Root in the running kernel can mount a disk.** No userspace control fixes
+  this. The mitigation here is removing every supported path to root (no sudo,
+  no terminal, no package manager, no setuid tools, locked console logins), not
+  proving that root cannot exist.
+- **Cold-boot and remanence.** `init_on_free` narrows the window; DRAM retains
+  data across short power cuts regardless of what the OS does.
+- **Firmware, SMM, DMA and hardware implants.** Out of scope for a live USB.
+- **A privileged exfiltration earlier in the session.** Nothing detects it.
+- **Explicit `modprobe`** defeats the module blacklist in `disk-isolation.nix`;
+  it only stops automatic loading.
+- **A USB enclosure** is still a block device: `usb_storage` has to stay because
+  the signer boots from it.
+- **Firmware may write to the stick** on first boot (EFI variables, boot
+  counters). Test B has to run the baseline before any boot to see this.
+- **The store overlay is writable in RAM** (documented nixpkgs behaviour). It is
+  volatile, so it is not a persistence risk, but it is a RAM-exhaustion risk.
+
+---
+
+## 7. Open items
+
+Priority order follows the plan's own sequence.
+
+1. **Fix the release evidence (F-M8)** — one hash, one filename, one commit, in
+   `faraday-iso.sha256`, `README.md` and `SECURITY_AUDIT.md`.
+2. **Build `faraday-prod`, boot it, run `verify-airgap` and
+   `faraday-verify-media`.** Expect `MEDIA-UNSAFE` on the first boot if `/iso`
+   is not in fact mounted read-only; `faraday-lock-media` is designed to fix
+   exactly that, so a first-run failure here is informative, not surprising.
+3. **Run test B** before touching anything else: an immutability result changes
+   the claim more than any code.
+4. **Run test A**, including the teardown log line.
+5. **Decide the two kernel symbols** (`INIT_ON_FREE_DEFAULT_ON`,
+   `INIT_ON_ALLOC_DEFAULT_ON`) and re-run the release gate after the change.
+6. **Confirm autologin works for a locked account.** The `signer` account has
+   `initialHashedPassword = "!"`, which is not a valid crypt hash;
+   lightdm autologin does not authenticate, so this is expected to work, but it
+   has not been tested. If it does not, the fallback is an empty hashed password
+   plus a disabled getty, and the profile's security story changes accordingly —
+   verify before publishing either version.
+7. **Supervise Sparrow as a systemd unit** (`faraday-sparrow.service`,
+   `User=signer`, `LimitCORE=0`, `PrivateTmp=`) so teardown has a deterministic
+   stop target. The current teardown already handles the unsupervised case, so
+   this is an improvement, not a prerequisite.
+8. **Optional media-removal trigger** (udev `remove` on the boot medium →
+   teardown → poweroff). Treat it as a convenience, not as erasure: yanking the
+   stick does not stop the machine, and the machine does not stop using RAM.
+9. **Closure reduction (backlog P2)** — `nix.enable = false` removes the CLI but
+   not the nixpkgs copy that `installation-device.nix` pulls in via
+   `channel.nix`. That is the largest remaining review surface.
+10. **Publish nothing stronger** until 2-4 have evidence rows.

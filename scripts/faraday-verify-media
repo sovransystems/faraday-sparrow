@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# Faraday Sparrow — media and statelessness self-test.
+#
+# Acceptance test for plan layers 1 and 2:
+#   * the live root, store overlay and session home are RAM-backed
+#   * the boot medium is mounted read-only and no block device is mounted
+#     read-write
+#   * no swap, no hibernation target
+#   * no persistence partition on the stick
+#
+# Read-only inspection only: this script never writes to any device and does
+# not need root.
+export PATH="@pathPkgs@:$PATH"
+
+set +e
+n_pass=0
+n_fail=0
+n_warn=0
+say_pass() { echo "  PASS  $*"; n_pass=$((n_pass + 1)); }
+say_fail() { echo "  FAIL  $*"; n_fail=$((n_fail + 1)); }
+say_warn() { echo "  WARN  $*"; n_warn=$((n_warn + 1)); }
+
+echo "Faraday Sparrow media check"
+echo "==========================="
+
+# --- 1. Root, store and session home are RAM-backed -------------------------
+root_fstype=$(findmnt -no FSTYPE / 2>/dev/null)
+if [ "$root_fstype" = "tmpfs" ]; then
+  say_pass "root filesystem is tmpfs"
+else
+  say_fail "root filesystem is '${root_fstype:-unknown}', expected tmpfs"
+fi
+
+store_fstype=$(findmnt -no FSTYPE /nix/store 2>/dev/null)
+if [ "$store_fstype" = "overlay" ]; then
+  say_pass "/nix/store is an overlay"
+else
+  say_fail "/nix/store is '${store_fstype:-unmounted}', expected overlay"
+fi
+
+rw_store_fstype=$(findmnt -no FSTYPE /nix/.rw-store 2>/dev/null)
+if [ "$rw_store_fstype" = "tmpfs" ]; then
+  say_pass "/nix/.rw-store (store upper layer) is tmpfs"
+else
+  say_fail "/nix/.rw-store is '${rw_store_fstype:-unmounted}', expected tmpfs"
+fi
+
+ro_store_line=$(findmnt -no FSTYPE,SOURCE,OPTIONS /nix/.ro-store 2>/dev/null)
+case "$ro_store_line" in
+  squashfs*ro* | squashfs*"read-only"*)
+    say_pass "/nix/.ro-store is squashfs, read-only"
+    ;;
+  squashfs*)
+    say_fail "/nix/.ro-store is squashfs but not mounted read-only: $ro_store_line"
+    ;;
+  "")
+    say_fail "/nix/.ro-store is not mounted"
+    ;;
+  *)
+    say_fail "/nix/.ro-store unexpected: $ro_store_line"
+    ;;
+esac
+
+home_dir=$(getent passwd "$(id -un)" | cut -d: -f6)
+home_fstype=$(findmnt -no FSTYPE --target "$home_dir" 2>/dev/null)
+if [ "$home_fstype" = "tmpfs" ]; then
+  say_pass "session home $home_dir is tmpfs"
+else
+  say_warn "session home $home_dir is '${home_fstype:-unknown}', not a dedicated tmpfs"
+fi
+
+# --- 2. Boot medium read-only, no writable block-device mounts --------------
+iso_line=$(findmnt -no SOURCE,FSTYPE,OPTIONS /iso 2>/dev/null)
+if [ -z "$iso_line" ]; then
+  say_warn "no /iso mount found — cannot verify the boot medium mount flags"
+else
+  case "$iso_line" in
+    *",ro"* | *" ro"* | *"ro,"* | *"(ro"*)
+      say_pass "boot medium mounted read-only: $iso_line"
+      ;;
+    *)
+      say_fail "boot medium may be mounted writable: $iso_line"
+      ;;
+  esac
+fi
+
+writable_dev_mounts=$(awk '$1 ~ /^\/dev\// && $1 !~ /^\/dev\/loop/ && $4 !~ /(^|,)ro(,|$)/ { print $1 " on " $2 " (" $4 ")" }' /proc/mounts)
+if [ -z "$writable_dev_mounts" ]; then
+  say_pass "no block device mounted read-write"
+else
+  say_fail "block device(s) mounted read-write:"
+  printf '        %s\n' "$writable_dev_mounts"
+fi
+
+loop_mounts=$(awk '$1 ~ /^\/dev\/loop/ { print $1 " on " $2 }' /proc/mounts)
+if [ -n "$loop_mounts" ]; then
+  say_warn "loop-mounted images present (expected for the squashfs): $loop_mounts"
+fi
+
+# --- 3. No swap, no hibernation --------------------------------------------
+swap_entries=$(awk 'NR > 1' /proc/swaps 2>/dev/null)
+if [ -z "$swap_entries" ]; then
+  say_pass "no swap devices active"
+else
+  say_fail "swap is active: $swap_entries"
+fi
+
+if [ -r /sys/power/state ] && grep -qw disk /sys/power/state; then
+  say_fail "kernel reports a hibernation target (/sys/power/state contains 'disk')"
+else
+  say_pass "no hibernation target reported by the kernel"
+fi
+
+# --- 4. No persistence partition on attached media -------------------------
+labels=$(lsblk -nro LABEL 2>/dev/null | grep -Ei 'persist|cow|overlay|nixos' || true)
+if [ -z "$labels" ]; then
+  say_pass "no persistence-style partition labels on block devices"
+else
+  say_fail "suspicious partition label(s) present: $(echo "$labels" | tr '\n' ' ')"
+fi
+
+# --- 5. Memory sanitization -------------------------------------------------
+if grep -qw 'init_on_free=1' /proc/cmdline 2>/dev/null; then
+  say_pass "kernel booted with init_on_free=1"
+else
+  say_warn "kernel not booted with init_on_free=1 (cold-boot residue window is wider)"
+fi
+
+# --- 6. Informational: fixed disks -----------------------------------------
+fixed=""
+for dev in /sys/block/*; do
+  name=$(basename "$dev")
+  case "$name" in loop* | ram* | zram*) continue ;; esac
+  removable=$(cat "$dev/removable" 2>/dev/null)
+  if [ "${removable:-1}" = "0" ]; then
+    fixed="$fixed $name"
+  fi
+done
+if [ -z "$fixed" ]; then
+  say_pass "no fixed (non-removable) block devices present"
+else
+  say_warn "fixed block device(s) visible to the session:$fixed"
+fi
+
+echo "==========================="
+if [ "$n_fail" -eq 0 ]; then
+  echo "  FARADAY: MEDIA-OK   ($n_pass pass, $n_warn warn)"
+  exit 0
+fi
+echo "  FARADAY: MEDIA-UNSAFE — $n_fail FAILURE(S) ($n_pass pass, $n_warn warn)"
+exit 1

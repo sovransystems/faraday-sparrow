@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Faraday Sparrow — session write report.
+#
+# Answers the question the statelessness claim depends on: "what did this
+# session actually write, and where did it go?"
+#
+# Everything listed should sit inside a RAM-backed path (tmpfs root, tmpfs
+# store upper, tmpfs session home). Anything listed under a block-backed mount
+# is a finding: it means the session wrote outside volatile state.
+#
+# Read-only: safe to run at any time, needs no root.
+export PATH="@pathPkgs@:$PATH"
+
+set +e
+
+uptime_s=$(awk '{ printf "%d", $1 }' /proc/uptime)
+now_s=$(date +%s)
+boot_s=$((now_s - uptime_s))
+boot_human=$(date -d "@$boot_s" '+%Y-%m-%d %H:%M:%S')
+
+echo "Faraday Sparrow session write report"
+echo "===================================="
+echo "boot time (approx): $boot_human"
+echo "session user:       $(id -un)"
+echo
+echo "Mounts:"
+findmnt -rno TARGET,FSTYPE,OPTIONS / /nix/store /nix/.rw-store /nix/.ro-store /tmp "/home/$(id -un)" 2>/dev/null | sed 's/^/  /'
+echo
+echo "Files modified since boot (top 200 per path):"
+for dir in "$HOME" /tmp /var/log /var/lib /run/user/"$(id -u)"; do
+  [ -d "$dir" ] || continue
+  echo
+  echo "--- $dir"
+  count=0
+  while IFS= read -r line; do
+    echo "  $line"
+    count=$((count + 1))
+    [ "$count" -ge 200 ] && { echo "  ... truncated"; break; }
+  done < <(find "$dir" -xdev -newermt "@$boot_s" -printf '%TY-%Tm-%Td %TH:%TM %10s  %p\n' 2>/dev/null | sort)
+  [ "$count" -eq 0 ] && echo "  (nothing)"
+done
+
+echo
+echo "Reminder: this lists paths, not contents. Sparrow's own store is"
+echo "'~/.sparrow' (config, wallets, logs) plus JVM preference files; all of it"
+echo "is inside the RAM-backed session home and is discarded at teardown."

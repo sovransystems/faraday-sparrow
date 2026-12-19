@@ -157,6 +157,33 @@ Earlier QEMU testing confirmed Sparrow autostart, only `lo`, and `FARADAY: SEALE
 
 See [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for evidence and scope.
 
+## Production profile
+
+`configuration.nix` is the development image: it keeps a terminal, password-
+protected `sudo`, hardware-wallet support and a `nixos` login. The production
+image layers `profiles/production.nix` on top of the same kernel policy:
+
+```bash
+nix build -L .#nixosConfigurations.faraday-prod.config.system.build.isoImage
+```
+
+It removes the terminal, `sudo`, the Nix CLI and the installer tooling, runs a
+single session user with a RAM-backed home and locked console login, narrows
+device permissions to the camera, keeps internal SATA/NVMe disks out of the
+kernel's block layer, and installs a teardown that runs at shutdown.
+
+Two extra acceptance checks come with it:
+
+```bash
+faraday-verify-media      # expect FARADAY: MEDIA-OK
+faraday-session-report    # what this session wrote, and where
+```
+
+`verify-airgap` remains the release gate for both profiles. See
+[docs/PRODUCTION-HARDENING.md](docs/PRODUCTION-HARDENING.md) for what is
+implemented, what is still unverified, and the claim language that follows from
+each.
+
 ## Security boundary
 
 Use controlled hardware and USB peripherals, protect physical custody of the signing media, and review every transaction on the signer.

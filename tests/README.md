@@ -1,0 +1,115 @@
+# Tests
+
+Three properties, three tests. Do not collapse them into one "amnesia test":
+a stateless session, an immutable stick, and reduced memory residue are
+different claims and fail in different ways.
+
+> **Never use real seed words, SeedQR images, private keys, or real-wallet
+> xpubs in any of these tests.** Create a throwaway wallet (e.g. 12 words
+> generated offline for the test) and discard it afterwards.
+
+Run all of these against the **exact ISO hash** you intend to release, and
+record the hash, hardware, and date with the results.
+
+---
+
+## A. Stateless reboot test
+
+Proves: session B knows nothing about session A.
+
+1. Boot the stick, run `verify-airgap` (`FARADAY: SEALED`, exit 0) and
+   `faraday-verify-media` (`FARADAY: MEDIA-OK`, exit 0).
+2. Import the **test** seed (SeedQR or words) into Sparrow.
+3. Record where Sparrow put its state:
+   ```bash
+   faraday-session-report | tee /tmp/session-A.txt
+   ```
+   Everything listed must be under `/`, `/nix/.rw-store`, `/nix/store`,
+   `/tmp`, `/run`, or the session home — all RAM-backed.
+4. Pair the test coordinator, sign one test PSBT, export the signed PSBT.
+5. Power off normally (kiosk: `$mod+Shift+p`, or `systemctl poweroff`).
+   Do **not** yank power for this test — the teardown is part of what is
+   being tested.
+6. Watch the shutdown console log for `FARADAY: TEARDOWN-COMPLETE`.
+7. Boot again.
+8. Pass criteria:
+   - Sparrow starts with no wallet open and no wallet list.
+   - `faraday-session-report` shows a fresh session (no `.sparrow` from
+     session A).
+   - `ls -la ~` shows no wallet file, no `session-A` artefacts.
+   - The same test seed restores the wallet and can sign again.
+
+Failure looks like: a wallet present without re-import, files with timestamps
+older than this boot, or a teardown log line reading `TEARDOWN-INCOMPLETE`.
+
+---
+
+## B. USB immutability test
+
+Proves: the stick is environment, not storage.
+
+On the host, immediately after flashing and `sync`:
+
+```bash
+sudo ./tests/usb-immutability.sh baseline /dev/sdX
+```
+
+Then boot that stick, run a full session (import test seed → pair → sign →
+power off), unplug, and on the host:
+
+```bash
+sudo ./tests/usb-immutability.sh verify /dev/sdX
+```
+
+Pass criteria: `PASS — the stick is byte-identical to its baseline`.
+
+A mismatch is a release blocker. Diagnose in this order:
+
+- Was the baseline taken before any boot? (Firmware can write on first boot.)
+- Which region changed — GPT/ESP (firmware or EFI variables) or the ISO 9660
+  region (a filesystem write)?
+- Inside the session, did `faraday-verify-media` report a read-write mount of
+  the boot medium?
+
+---
+
+## C. Storage and remanence test
+
+Proves: the session had no durable place to write, and says nothing more.
+
+With the **test** seed only:
+
+```bash
+# inside the session
+faraday-verify-media          # expect FARADAY: MEDIA-OK
+swapon --show                 # expect no output
+findmnt -rno TARGET,FSTYPE,SOURCE,OPTIONS | grep -v tmpfs
+cat /proc/swaps                # header only
+lsblk                          # only the boot stick and loop devices (production)
+```
+
+Attach a separate, disposable USB disk and confirm it does **not** get mounted
+automatically, and that with the production profile there is no terminal,
+`sudo`, `nix`, or `mount` path available to the session at all.
+
+Then, after poweroff, mount that separate disk on the host and grep it for
+artefacts of the session (Sparrow config, wallet files, journal text). Expect
+nothing.
+
+### What this test cannot show
+
+- It cannot show that RAM was erased. Cold-boot residue is a hardware property;
+  claiming resistance requires a defined memory-acquisition experiment on the
+  exact hardware, with timings and temperatures recorded, and it belongs in a
+  separate document. `init_on_free=1` narrows the window; it does not close it.
+- It cannot show that a privileged compromise during the session did not copy
+  secrets to a device you did not check.
+- It cannot show anything about firmware, DMA, or hardware implants.
+
+---
+
+## Recording results
+
+Add a row to `SECURITY_AUDIT.md` for every run: ISO hash, profile, hardware,
+tests A/B/C verdicts, and any `WARN` lines from `faraday-verify-media`. A test
+that produced warnings is not a pass; it is a pass with an explanation.

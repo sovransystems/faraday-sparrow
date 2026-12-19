@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Faraday Sparrow — session teardown.
+#
+# Runs as root from faraday-teardown.service (a late shutdown unit), and can be
+# run by hand with `systemctl start faraday-teardown` before poweroff.
+#
+# Every step is reported and every step is best-effort: a teardown failure must
+# never be able to prevent poweroff, because poweroff is the control that
+# actually ends the session. Read the journal for the outcome line.
+export PATH="@pathPkgs@:$PATH"
+
+SESSION_USER="${FARADAY_SESSION_USER:-signer}"
+GRACE="${FARADAY_TEARDOWN_GRACE:-10}"
+
+n_fail=0
+say() { printf 'faraday-teardown: %s\n' "$*"; }
+session_pids() { pgrep -u "$SESSION_USER" 2>/dev/null || true; }
+
+say "begin (session user: $SESSION_USER)"
+
+# 1. Close the wallet: stop a supervised Sparrow unit when one exists.
+if systemctl cat faraday-sparrow.service >/dev/null 2>&1; then
+  say "stopping faraday-sparrow.service"
+  systemctl stop faraday-sparrow.service 2>/dev/null || true
+fi
+
+# 2. Terminate Sparrow and its JVM cleanly, then escalate.
+if [ -n "$(session_pids)" ]; then
+  say "SIGTERM to remaining session processes"
+  pkill -TERM -u "$SESSION_USER" 2>/dev/null || true
+  i=0
+  while [ "$i" -lt "$GRACE" ]; do
+    [ -z "$(session_pids)" ] && break
+    sleep 1
+    i=$((i + 1))
+  done
+fi
+
+if [ -n "$(session_pids)" ]; then
+  say "session processes survived SIGTERM: $(session_pids | tr '\n' ' ')"
+  pkill -KILL -u "$SESSION_USER" 2>/dev/null || true
+  sleep 1
+fi
+
+# 3. Verify that no session process remains.
+if [ -n "$(session_pids)" ]; then
+  say "FAIL: session processes still present after SIGKILL"
+  n_fail=$((n_fail + 1))
+else
+  say "OK: no session processes remain"
+fi
+
+# 4. End the session and discard all RAM-backed session state.
+loginctl terminate-user "$SESSION_USER" 2>/dev/null || true
+
+home_dir=$(getent passwd "$SESSION_USER" | cut -d: -f6)
+if [ -n "${home_dir:-}" ] && [ -d "$home_dir" ]; then
+  say "discarding contents of $home_dir"
+  find "$home_dir" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + 2>/dev/null || true
+fi
+
+# Session temp files only; other services keep the /tmp entries they own.
+find /tmp -maxdepth 1 -user "$SESSION_USER" -exec rm -rf -- {} + 2>/dev/null || true
+
+# 5. Ask the kernel to release clean caches.
+#
+# /proc/sys/vm/drop_caches frees clean page cache, dentries and inodes. It is
+# NOT a wipe: dirty pages, anonymous memory, slab contents and secrets already
+# copied elsewhere are unaffected. It only reduces what is left sitting in RAM
+# at poweroff.
+sync 2>/dev/null || true
+if echo 3 >/proc/sys/vm/drop_caches 2>/dev/null; then
+  say "dropped clean caches"
+else
+  say "WARN: could not write /proc/sys/vm/drop_caches"
+fi
+
+if [ "$n_fail" -eq 0 ]; then
+  say "FARADAY: TEARDOWN-COMPLETE"
+else
+  say "FARADAY: TEARDOWN-INCOMPLETE ($n_fail failure(s))"
+fi
+
+# Never fail the unit: shutdown must continue to poweroff.
+exit 0

@@ -22,5 +22,17 @@
       specialArgs = { inherit inputs; };
       modules = [ ./configuration.nix ];
     };
+
+    # Production profile: same kernel policy and release gate, no terminal, no
+    # sudo, no package manager, RAM-only session state, read-only boot media and
+    # an explicit teardown. See docs/PRODUCTION-HARDENING.md.
+    nixosConfigurations.faraday-prod = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      specialArgs = { inherit inputs; };
+      modules = [
+        ./configuration.nix
+        ./profiles/production.nix
+      ];
+    };
   };
 }

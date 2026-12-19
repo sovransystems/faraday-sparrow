@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Faraday Sparrow — kernel hardening check.
+#
+# `scripts/check-kernel-config` proves the network policy. This script covers
+# the symbols the volatile-state design depends on, plus the ones that would
+# silently undercut it (hibernation, kexec, legacy device memory).
+#
+# Two classes:
+#   REQUIRED  — the runtime release gate or a documented control depends on it;
+#               a failure here fails the build check.
+#   RECOMMENDED — allocator/memory sanitization that narrows cold-boot residue;
+#               reported, not fatal, because it costs performance and has
+#               version-specific semantics.
+#
+# Usage: ./scripts/check-kernel-hardening [nixosConfiguration]
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$root"
+
+attr=${1:-faraday}
+
+echo "Evaluating $attr kernel configuration (not building the kernel)..."
+config=$(nix eval --raw ".#nixosConfigurations.${attr}.config.boot.kernelPackages.kernel.configfile")
+[[ -r "$config" ]] || { echo "Unreadable kernel config: $config" >&2; exit 2; }
+
+status=0
+
+require() {
+  local symbol=$1 why=$2
+  if grep -qE "^CONFIG_${symbol}=y$" "$config"; then
+    echo "  PASS  CONFIG_${symbol}=y  (${why})"
+  else
+    echo "  FAIL  CONFIG_${symbol} is not =y  (${why})" >&2
+    status=1
+  fi
+}
+
+forbid() {
+  local symbol=$1 why=$2
+  if grep -qE "^CONFIG_${symbol}=[ym]$" "$config"; then
+    echo "  FAIL  CONFIG_${symbol} is enabled  (${why})" >&2
+    status=1
+  else
+    echo "  PASS  CONFIG_${symbol} disabled  (${why})"
+  fi
+}
+
+recommend() {
+  local symbol=$1 why=$2
+  if grep -qE "^CONFIG_${symbol}=y$" "$config"; then
+    echo "  OK    CONFIG_${symbol}=y  (${why})"
+  else
+    echo "  NOTE  CONFIG_${symbol} not set  (${why})"
+  fi
+}
+
+echo "Required:"
+require IKCONFIG "kernel configuration must be readable at build time"
+require IKCONFIG_PROC "/proc/config.gz — verify-airgap depends on it"
+forbid HIBERNATION "no hibernation target may exist"
+forbid KEXEC "no kexec image loading"
+forbid KEXEC_FILE "no kexec image loading"
+forbid DEVKMEM "no legacy /dev/kmem"
+forbid MAGIC_SYSRQ "no sysrq-triggered memory dumps"
+forbid DEVMEM "no raw /dev/mem access"
+
+echo "Recommended (cold-boot and allocator hardening):"
+recommend RANDOMIZE_BASE "KASLR"
+recommend STRICT_KERNEL_RWX "no writable kernel text"
+recommend STRICT_MODULE_RWX "no writable module text"
+recommend STACKPROTECTOR_STRONG "stack canaries"
+recommend FORTIFY_SOURCE "fortified string functions"
+recommend SLAB_FREELIST_RANDOM "slab freelist randomization"
+recommend SLAB_FREELIST_HARDENED "slab freelist hardening"
+recommend INIT_ON_FREE_DEFAULT_ON "freed pages zeroed (init_on_free=1 boot param)"
+recommend INIT_ON_ALLOC_DEFAULT_ON "allocated pages zeroed (costs throughput)"
+recommend PAGE_POISONING "page poisoning support"
+
+if ((status != 0)); then
+  echo "FAIL: kernel hardening requirements are not met" >&2
+  exit "$status"
+fi
+
+echo "PASS: required kernel hardening symbols are satisfied"
