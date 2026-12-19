@@ -239,12 +239,39 @@ command-line hope, add to the `structuredExtraConfig` block in
 `configuration.nix`:
 
 ```nix
-INIT_ON_FREE_DEFAULT_ON = yes;
-INIT_ON_ALLOC_DEFAULT_ON = no;   # =yes costs measurable throughput; decide deliberately
+HIBERNATION = no;                # no hibernation target exists at all
+PM_STD_PARTITION = unset;        # ...and its nixpkgs-supplied children
+HIBERNATION_COMP_LZO = unset;
+HIBERNATION_COMP_LZ4 = unset;
+HIBERNATION_COMP_ZSTD = unset;
+KEXEC = no;
+KEXEC_FILE = unset;
+KEXEC_SIG = unset;
+KEXEC_SIG_FORCE = unset;
+KEXEC_IMAGE_VERIFY_SIG = unset;
+KEXEC_BZIMAGE_VERIFY_SIG = unset;
+MAGIC_SYSRQ = no;                # no sysrq dumps or forced reboots
+MAGIC_SYSRQ_DEFAULT_ENABLE = unset;
+MAGIC_SYSRQ_SERIAL = unset;
+DEVMEM = no;                     # no raw physical memory device
+STRICT_DEVMEM = unset;
+INIT_ON_FREE_DEFAULT_ON = yes;   # freed pages zeroed by default
 ```
 
+Children must be `unset` rather than left alone: `ignoreConfigErrors = false`
+turns a symbol that Kconfig silently drops into a build failure, which is the
+intended behaviour but means each disabled parent needs its dependants listed.
+`CONFIG_INIT_ON_ALLOC_DEFAULT_ON` and `CONFIG_PAGE_POISONING` are already `=y`
+in this kernel; `init_on_free` takes precedence over page poisoning, so if
+Kconfig objects to the pair, drop `PAGE_POISONING` rather than the stronger
+primitive.
+
+Measured cost: both alloc and free zeroing are active afterwards, which is
+visible on a JVM workload (Sparrow's start-up and wallet operations). That is
+the price of the residue reduction, not a defect.
+
 **Kernel-block changes require a rebuild plus a fresh release-gate run**
-(`AGENTS.md`). This branch does not modify the kernel section.
+(`AGENTS.md`), for both images.
 
 ### 3.4 Production profile
 

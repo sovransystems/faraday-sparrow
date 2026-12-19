@@ -109,6 +109,29 @@ in
         # USB_SERIAL / USB_ACM are intentionally KEPT: Jade and some hardware
         # wallet flows use serial. With PPP/SLIP gone there is no IP path.
 
+        # --- Teardown / memory posture (dev branch) ---
+        # No hibernation target, no kexec, no sysrq, no raw /dev/mem anywhere in
+        # the image, and freed pages zeroed by default. Each parent is disabled
+        # and its nixpkgs-supplied children are unset, because
+        # ignoreConfigErrors = false turns a stale child into a build failure.
+        HIBERNATION = no;
+        PM_STD_PARTITION = unset;
+        HIBERNATION_COMP_LZO = unset;
+        HIBERNATION_COMP_LZ4 = unset;
+        HIBERNATION_COMP_ZSTD = unset;
+        KEXEC = no;
+        KEXEC_FILE = unset;
+        KEXEC_SIG = unset;
+        KEXEC_SIG_FORCE = unset;
+        KEXEC_IMAGE_VERIFY_SIG = unset;
+        KEXEC_BZIMAGE_VERIFY_SIG = unset;
+        MAGIC_SYSRQ = no;
+        MAGIC_SYSRQ_DEFAULT_ENABLE = unset;
+        MAGIC_SYSRQ_SERIAL = unset;
+        DEVMEM = no;
+        STRICT_DEVMEM = unset;
+        INIT_ON_FREE_DEFAULT_ON = yes;
+
         # Camera ON — USB webcams (UVC) + laptop internal cameras
         MEDIA_SUPPORT = yes;
         MEDIA_USB_SUPPORT = yes;
