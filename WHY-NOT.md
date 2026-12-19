@@ -1,51 +1,42 @@
 # Alternatives and trade-offs
 
-Faraday Sparrow is one point in a broad design space. Dedicated signing devices, minimal signer applications, general live operating systems, and full Sparrow sessions optimize for different threats and workflows.
+Faraday Sparrow is designed for a specific workflow: **full Sparrow on an offline laptop, QR-based PSBT transport, and a NixOS image with explicit kernel and artifact verification.**
 
-The third-party comparisons below are orientation, not security endorsements. Features and maintenance status can change; consult current upstream documentation and evaluate each project independently.
+It is a strong fit when you want:
+
+- Sparrow's transaction-review and PSBT tooling on a large display
+- A watch-only coordinator of your choice
+- Network paths disabled in kernel configuration rather than only blacklisted
+- A declarative, pinned build with repeatable policy checks
+- A live session without routine persistent application state
+
+A dedicated signing device or a different live OS may be a better fit when hardware minimization, boot integrity, networking, persistence, or a smaller application is the priority.
+
+## Alternatives
+
+Third-party features and maintenance status change. These comparisons are orientation, not security endorsements; evaluate current upstream documentation.
 
 | Project | Consider it when |
 |---|---|
-| [SeedSigner](https://github.com/SeedSigner/seedsigner) | You want a dedicated, low-cost signing device rather than a general-purpose laptop |
-| [Goldfish](https://github.com/getAlby/goldfish) | You want a dedicated-device workflow and its card-based approach |
-| [airsign](https://github.com/patrickdugan/airsign) | Its verified-boot approach and narrower signing scope better match your requirements |
-| [SignerOS](https://signeros.github.io/signeros/) | You prefer a smaller purpose-built signer application and Buildroot-based system |
-| [SafeKeepVault](https://github.com/Pasalon0404/SafeKeepVault) | You need Shamir-based workflows or file-based transport rather than the workflow described here |
-| [offline-wallet](https://github.com/olegfomenko/offline-wallet) | A browser-based, single-file tool better matches your operational model |
-| [airgapped-nixos](https://github.com/vallops99/airgapped-nixos) | You want a different NixOS starting point and are comfortable evaluating its enforcement model |
-| [tails-sparrow](https://github.com/FelipeCOjeda/tails-sparrow) or Tails with Sparrow | You want a general amnesic desktop, networking, or optional persistence rather than a signing-focused image |
+| [SeedSigner](https://github.com/SeedSigner/seedsigner) | You want a dedicated, low-cost signing device |
+| [Goldfish](https://github.com/getAlby/goldfish) | You prefer a dedicated-device and card-based workflow |
+| [airsign](https://github.com/patrickdugan/airsign) | Its boot-integrity approach and application scope better match your needs |
+| [SignerOS](https://signeros.github.io/signeros/) | You prefer a smaller purpose-built signer and Buildroot-based system |
+| [SafeKeepVault](https://github.com/Pasalon0404/SafeKeepVault) | You need Shamir-based or file-transport workflows |
+| [offline-wallet](https://github.com/olegfomenko/offline-wallet) | A browser-based, single-file tool fits your operational model |
+| [airgapped-nixos](https://github.com/vallops99/airgapped-nixos) | You want a different NixOS starting point and enforcement model |
+| [tails-sparrow](https://github.com/FelipeCOjeda/tails-sparrow) or Tails with Sparrow | You want networking, a general amnesic desktop, or optional persistence |
 
-## Why Faraday Sparrow exists
+## Trade-offs
 
-### Full Sparrow on the signing display
+- **Laptop versus dedicated device:** a laptop provides a large display and familiar hardware, but has more hardware and firmware complexity.
+- **Full Sparrow versus a minimal signer:** Sparrow provides capable tooling at the cost of a larger application and graphical stack.
+- **QR versus wired transport:** QR avoids a data cable but requires compatible coordinators and can be cumbersome for large transactions.
+- **Volatile session versus persistence:** a live session reduces routine persistence but does not prevent writes to attached storage.
+- **Current image versus a hardened appliance:** development access remains, and verified boot is not yet implemented.
 
-The project retains Sparrow transaction-review and PSBT tooling rather than implementing a separate minimal wallet interface. This improves familiarity and capability at the cost of a larger application and graphical-stack attack surface.
+## Bottom line
 
-### Kernel policy instead of blacklists alone
+Choose Faraday Sparrow for its combination of **full Sparrow, QR signing, declarative NixOS construction, and verified kernel policy**.
 
-The defined network paths are disabled in the kernel configuration. Module blacklists remain defense-in-depth rather than the primary enforcement mechanism.
-
-The policy is extensive and testable, but it is not a proof against privileged modification, replacement modules, malicious firmware, or every possible exfiltration channel.
-
-### Coordinator independence
-
-The primary interface is PSBT-over-QR. A compatible watch-only coordinator constructs and broadcasts transactions while the signer reviews and signs them locally.
-
-QR transport avoids a network cable but does not make untrusted QR or PSBT input inherently safe.
-
-### Declarative builds and explicit verification
-
-Nix defines the image, lock files pin its inputs, and tracked checks cover the kernel policy and mapped module artifacts.
-
-These are useful engineering controls. They do not establish universal bit-for-bit reproducibility, trustworthy upstream inputs, or an independent audit.
-
-## Principal trade-offs
-
-- A laptop offers a large screen and familiar hardware but has substantially more firmware and hardware complexity than a small dedicated signer.
-- Full Sparrow offers capable transaction tooling but increases application and display-stack attack surface.
-- A RAM-backed session reduces routine persistence but does not prevent storage writes or guarantee forensic erasure.
-- USB camera and wallet support enables useful workflows but preserves BadUSB and device-permission risks.
-- The current image lacks verified boot and retains development-oriented local access.
-- QR workflows can be cumbersome for large or complex transactions and require compatible coordinator support.
-
-Choose Faraday Sparrow only if its workflow and documented residual risks fit your threat model. A dedicated signing device or a system with an implemented and validated boot-integrity design may be a better choice for other users.
+Choose another tool when its hardware model, application scope, transport, or boot-integrity design better fits your requirements.

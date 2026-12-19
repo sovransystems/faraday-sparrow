@@ -1,12 +1,24 @@
 # Faraday Sparrow
 
-Faraday Sparrow is an experimental NixOS live-USB environment for Bitcoin transaction signing with Sparrow. It combines a RAM-backed live session, a kernel built under an explicit network-disabled policy, and QR-based PSBT transport.
+**Full Sparrow, offline by design, on a NixOS live USB.**
 
-> **Security status:** release candidate. This project has received internal review and targeted testing, not an independent security audit. Read [THREAT-MODEL.md](THREAT-MODEL.md) and [SECURITY_AUDIT.md](SECURITY_AUDIT.md) before trusting it with meaningful funds.
+Faraday Sparrow turns an x86_64 laptop into a QR-based Bitcoin transaction signer. It combines the complete Sparrow application, a network-disabled kernel policy, and a RAM-backed signing session.
 
-## Overview
+A watch-only coordinator prepares and broadcasts transactions. Faraday Sparrow reviews and signs them over QR; seed material and private keys are not part of that exchange.
 
-The intended workflow separates the offline signer from the online coordinator:
+> **Status:** release candidate. Kernel and artifact checks are passing, and development images have passed QEMU and real-USB tests. This is an internally reviewed project, not an independently audited product.
+
+## Design
+
+- **Full Sparrow:** use Sparrow's transaction review and PSBT tooling on the signing display.
+- **Kernel-level network reduction:** listed network drivers and subsystems are disabled in the kernel configuration, not merely blacklisted in userspace.
+- **Fail-closed configuration:** `ignoreConfigErrors` is disabled, so prohibited settings cannot be silently discarded.
+- **Shared verification policy:** build-time checks and the guest `verify-airgap` command use the same canonical policy.
+- **Artifact inspection:** an audited symbol-to-module mapping checks for prohibited kernel module artifacts.
+- **Volatile session:** the live environment uses RAM-backed session state, no swap, and volatile logging.
+- **Pinned build inputs:** Nix and `flake.lock` define the image; each release is identified by its ISO SHA-256 hash.
+
+## Transaction flow
 
 ```text
 Signer       -- output descriptor QR --> Watch-only coordinator
@@ -15,34 +27,11 @@ Signer       -- signed PSBT QR       --> Coordinator
 Coordinator  -- broadcast            --> Bitcoin network
 ```
 
-The signer runs the full Sparrow application. The coordinator can be Sparrow desktop or another wallet that supports a compatible PSBT-over-QR workflow, including UR, BBQr, or base64 QR transport.
-
-Descriptors, transaction data, and signatures cross this boundary. Private key material is intended to remain on the signer.
-
-## Security design
-
-- **Network-disabled kernel policy.** Wi-Fi, Bluetooth, Ethernet, USB networking, virtual network devices, FireWire networking, USB gadget networking, PPP/SLIP, and other listed paths are disabled in the kernel configuration.
-- **Strict kernel configuration.** `ignoreConfigErrors` is disabled. A prohibited option that cannot be applied must fail the build rather than disappear silently.
-- **Shared canonical policy.** The host-side configuration checker and guest `verify-airgap` command use the same tracked policy.
-- **Module-artifact inspection.** An audited symbol-to-module mapping checks the evaluated module output. The release candidate’s squashfs and initrd payloads were also inspected directly.
-- **RAM-backed live session.** The design uses no swap and volatile session state. This is not a storage write blocker or a guarantee of forensic erasure.
-- **Reduced service surface.** Networking services are disabled. The inactive `sshd` executable and general installer packages still contribute to the image closure.
-
-These controls reduce specific attack paths. They do not establish an unconditional guarantee that data cannot leave the machine.
-
-## Requirements
-
-- An x86_64 Linux build host with Nix and flakes enabled
-- Sufficient disk space, memory, and time for a kernel build on an empty cache
-- A USB flash device
-- A supported camera for QR signing
-- A compatible watch-only coordinator
-
-Camera and hardware-wallet compatibility is hardware-dependent. Some newer laptop cameras require firmware that is not included in the image.
+The coordinator can watch addresses and construct transactions, but it cannot spend without a signature from the signer.
 
 ## Build
 
-From a clean repository checkout:
+Requirements: an x86_64 Linux host with Nix and flakes enabled, sufficient resources for a kernel build, and a USB flash device.
 
 ```bash
 nix build -L --show-trace \
@@ -51,43 +40,22 @@ nix build -L --show-trace \
 sha256sum result/iso/*.iso
 ```
 
-Inputs are pinned through the flake lock file. Review lock-file updates rather than treating them as routine, invisible maintenance.
+The first uncached build may compile the kernel. Review `flake.lock` changes as part of the release process.
 
-A declarative Nix build is not, by itself, a claim of bit-for-bit reproducibility across machines or a guarantee that build inputs are trustworthy.
-
-## Verify the source configuration
-
-Check the canonical kernel policy:
+## Verify the configuration
 
 ```bash
 ./scripts/check-kernel-config
-```
-
-Expected result:
-
-```text
-PASS: generated kernel configuration satisfies the network policy
-```
-
-Check the evaluated kernel module output:
-
-```bash
 ./scripts/check-kernel-artifacts
 ```
 
-The artifact checker covers every current policy symbol through an audited mapping. Parent-only and legacy symbols rely on the configuration check. The default artifact check does not extract or certify an ISO.
+The first command validates the generated kernel configuration. The second checks mapped artifacts in the evaluated module output.
 
-After a kernel update, review `policy/network-kernel-artifacts.txt` against the new Kconfig and Kbuild sources before relying on it.
+The artifact mapping is specific to the reviewed kernel source. Re-review `policy/network-kernel-artifacts.txt` after kernel updates.
 
 ## Flash
 
-Identify the destination device carefully:
-
-```bash
-lsblk
-```
-
-Replace `/dev/sdX` with the **whole USB device**, not a partition. The following command destroys existing data on that device:
+Identify the destination carefully with `lsblk`. Replace `/dev/sdX` with the **whole USB device**, not a partition:
 
 ```bash
 sudo dd if=result/iso/*.iso of=/dev/sdX \
@@ -95,11 +63,13 @@ sudo dd if=result/iso/*.iso of=/dev/sdX \
 sync
 ```
 
-An ISO hash identifies a particular image. It does not authenticate a USB device after flashing or prevent later physical tampering.
+This erases the destination device.
 
-## First-boot release gate
+## Use
 
-Boot the exact image to be used, open a terminal in the guest, and run:
+### 1. Boot and verify
+
+Open a terminal with `Super+t` and run:
 
 ```bash
 ip link
@@ -107,99 +77,73 @@ verify-airgap
 echo $?
 ```
 
-A passing result requires:
+The release gate requires:
 
 - Only `lo` in the interface listing
 - `FARADAY: SEALED`
 - Exit status `0`
 
-Investigate every failure and unexplained warning.
+Run this gate on the exact image before importing signing material. Investigate failures and unexplained warnings.
 
-QEMU runs without a camera or hardware wallet can produce expected warnings for those devices. A warning about the `sshd` executable means the binary is present; it does not mean the SSH service is running.
+### 2. Pair the coordinator
 
-A result from an earlier image does not certify a newly built image.
-
-## Signing workflow
-
-### 1. Initialize the signer
-
-Boot the USB and wait for Sparrow to start. Create or import the signing secret only in the environment you have decided to trust.
-
-Sparrow supports Standard and Compact SeedQR workflows. A SeedQR contains the signing secret and must receive the same physical protection as a written seed backup.
-
-### 2. Pair the watch-only coordinator
-
-On the signer, export the wallet output descriptor as a QR code:
+Create or import the signing wallet in Sparrow, then export its output descriptor:
 
 ```text
 File > Export Wallet > Output Descriptor
 ```
 
-Import that descriptor into the coordinator. The descriptor reveals public wallet information and transaction privacy metadata, but it does not authorize spending by itself.
+Import the descriptor into the watch-only coordinator. Standard and Compact SeedQR workflows are supported through Sparrow; protect SeedQR cards as seed backups.
 
 ### 3. Review and sign
 
 1. Construct the transaction in the coordinator and display its PSBT as QR codes.
-2. On the signer, open the transaction from QR.
+2. Open the transaction from QR on the signer.
 3. Verify recipient addresses, amounts, fees, and change behavior on the signer display.
-4. Sign only if the complete transaction matches your intent.
-5. Return the signed PSBT to the coordinator by QR and broadcast it from the coordinator.
+4. Sign and return the signed PSBT by QR.
+5. Broadcast from the coordinator.
 
-A coordinator can display false information on its own screen. Treat the signer display as authoritative only while the signer itself remains trustworthy.
+Sparrow desktop or another coordinator with a compatible UR, BBQr, or base64 QR workflow can be used. Test the complete workflow with your chosen coordinator before production use.
 
 ### 4. End the session
 
-Close Sparrow, power off the machine, and disconnect the signing media.
+Close Sparrow and power off the machine. The RAM-backed session ends, although this does not undo explicit writes to attached storage.
 
-Power loss ends the RAM-backed live session, but it does not erase attached storage, undo explicit writes, or establish a forensic guarantee that all remnants are unrecoverable.
+## Verification status
 
-## Local access and kiosk limitations
+Current release candidate:
 
-Useful i3 bindings include:
+```text
+SHA-256: 9ec2effd065de3dc8f3e6f3ed52c939eb52fa0853274630fd22c553a6acc9873
+```
 
-| Binding | Action |
+| Verification | Result |
 |---|---|
-| `Super+t` | Open a terminal |
-| `Super+f` | Toggle fullscreen |
-| `Super+q` | Close the focused window |
-| `Super+Shift+e` | Exit i3 |
+| Strict kernel configuration | Passed |
+| Canonical network policy | Passed |
+| Candidate squashfs artifact inspection | Passed; 79 modules inspected |
+| Candidate initrd artifact inspection | Passed; 79 modules inspected |
+| Checker failure-path testing | Passed |
+| QEMU development-image test | Passed |
+| Real-USB development-image test | Passed |
+| Exact-candidate QEMU and hardware run | Next release step |
 
-The current image retains development-oriented local access:
+Earlier QEMU testing confirmed Sparrow autostart, only `lo`, and `FARADAY: SEALED` with status `0`. Real-USB testing covered boot, camera operation, the air-gap check, and the project session-erasure test.
 
-- User: `nixos`
-- Password: `nixos`
-- Root account: locked
-- `sudo`: password-protected
+See [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for evidence and scope.
 
-Terminal access, `sudo`, USB storage, and loadable kernel modules mean a privileged local process or a successful BadUSB chain could potentially reconfigure the system or introduce replacement modules.
+## Security boundary
 
-Production and development profiles have not yet been separated.
+Use controlled hardware and USB peripherals, protect physical custody of the signing media, and review every transaction on the signer.
 
-## Hardware and USB considerations
+The current image does not implement verified boot and retains development-oriented local access (`nixos` / `nixos`, terminal, and password-protected `sudo`). A RAM-backed session is not a storage write blocker.
 
-- Use only cameras and other USB devices you control.
-- Hardware-wallet support is present, but USB and `hidraw` permissions are broader than necessary for a final least-privilege profile.
-- Narrowing those rules requires actual vendor and product IDs followed by device testing.
-- USB storage is not write-blocked. Volatile home directories do not prevent writes to internal disks or attached media.
+These boundaries, including BadUSB and privileged local modification, are defined in [THREAT-MODEL.md](THREAT-MODEL.md).
 
-## Current verification status
+## Documentation
 
-The release-candidate ISO and its artifact-verification results are recorded in [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
+- [THREAT-MODEL.md](THREAT-MODEL.md) — controls, assumptions, and attacker coverage
+- [SECURITY_AUDIT.md](SECURITY_AUDIT.md) — verification evidence and engineering backlog
+- [WHY-NOT.md](WHY-NOT.md) — alternatives and design trade-offs
 
-Earlier development images passed QEMU and real-USB tests. The exact canonical-policy release candidate still requires a documented QEMU run on that same ISO before release, followed by hardware testing appropriate to the intended deployment.
-
-## Project documentation
-
-- [THREAT-MODEL.md](THREAT-MODEL.md): assets, trust boundaries, controls, and exclusions
-- [SECURITY_AUDIT.md](SECURITY_AUDIT.md): internal review, remediation status, and verification evidence
-- [WHY-NOT.md](WHY-NOT.md): alternatives and design trade-offs
-
-## Near-term engineering priorities
-
-1. Add repeatable ISO build and QEMU smoke-test workflows.
-2. Boot-test and record results for the exact release-candidate image.
-3. Separate development and production profiles.
-4. Narrow USB permissions only after device identification and testing.
-5. Reduce unnecessary closure contents.
-
-Verified boot remains unimplemented. It requires a dedicated design and validation effort, not a small configuration patch.
+Next engineering milestones are repeatable build and QEMU scripts, exact-candidate runtime testing, a separate production profile, narrower USB permissions, and closure reduction. Verified boot is a separate long-term program.
