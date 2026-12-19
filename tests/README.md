@@ -79,13 +79,19 @@ sudo ./tests/usb-immutability.sh verify /dev/sdX
 
 Pass criteria: `PASS — the stick is byte-identical to its baseline`.
 
-A mismatch is a release blocker. Diagnose in this order:
+A mismatch is a release blocker, and `verify` names the 16 MiB chunk that moved
+plus the partition it falls in, so the cause is usually readable off the report:
 
-- Was the baseline taken before any boot? (Firmware can write on first boot.)
-- Which region changed — GPT/ESP (firmware or EFI variables) or the ISO 9660
-  region (a filesystem write)?
-- Inside the session, did `faraday-verify-media` report a read-write mount of
-  the boot medium?
+- **changed outside every partition, first or last MiB** — firmware wrote the GPT
+  or EFI variables on first boot. Re-take the baseline *before* the first boot;
+  if it still differs across a session, that is the finding.
+- **changed inside the ISO 9660 or ESP partition** — a filesystem write, meaning
+  something mounted the stick read-write. Check `faraday-verify-media`.
+- **many chunks changed at once** — the stick was reflashed or reformatted
+  between the two runs, so the comparison is void rather than failed.
+
+Baselines live in `.usb-baseline/` and are gitignored on purpose: they contain
+the stick's serial number. Keep them off the repository and out of any issue.
 
 ---
 
