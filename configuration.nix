@@ -226,7 +226,7 @@ in
     bindsym $mod+Shift+e exit
     bindsym $mod+Shift+c reload
 
-    exec --no-startup-id ${sparrowPkg}/bin/Sparrow
+    exec --no-startup-id ${sparrowPkg}/bin/sparrow
 
     for_window [class="Sparrow"] fullscreen enable
   '';
