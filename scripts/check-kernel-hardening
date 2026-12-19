@@ -20,8 +20,34 @@ cd "$root"
 
 attr=${1:-faraday}
 
-echo "Evaluating $attr kernel configuration (not building the kernel)..."
-config=$(nix eval --raw ".#nixosConfigurations.${attr}.config.boot.kernelPackages.kernel.configfile")
+# Building just the `configfile` runs Kconfig and nixpkgs' symbol validation
+# (ignoreConfigErrors = false), without compiling the kernel. That makes this a
+# cheap way to validate a structuredExtraConfig edit - one or two minutes
+# instead of a full kernel rebuild. The derivation must be realised before it
+# can be inspected, so build it; `nix eval` alone returns a path that does not
+# exist yet.
+echo "Building the $attr kernel configuration (not the kernel)..."
+errfile=$(mktemp)
+trap 'rm -f "$errfile"' EXIT
+if ! config=$(nix build --no-link --print-out-paths \
+  ".#nixosConfigurations.${attr}.config.boot.kernelPackages.kernel.configfile" 2>"$errfile"); then
+  cat "$errfile" >&2
+  cat >&2 <<'EOM'
+
+FAIL: the kernel configuration could not be produced.
+
+With ignoreConfigErrors = false, this usually means a symbol was requested that
+Kconfig cannot satisfy - most often a child of a parent that was just disabled.
+The build output above names the symbol; add it to configuration.nix as
+
+  SYMBOL = unset;
+
+and re-run. `unset` on a symbol that does not exist in this kernel version is
+harmless: it only means "must be absent".
+EOM
+  exit 1
+fi
+config=$(printf '%s\n' "$config" | tail -n1)
 [[ -r "$config" ]] || { echo "Unreadable kernel config: $config" >&2; exit 2; }
 
 status=0
