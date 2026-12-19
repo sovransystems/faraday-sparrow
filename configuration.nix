@@ -46,18 +46,40 @@ in
       # equal priority and the merge aborts. Our policy must win (audit F3).
       structuredExtraConfig = lib.mapAttrs (_: v: lib.mkForce v) (with lib.kernel; {
         # Network OFF — every IP-capable path (audit F3)
+        # Remove stale nixpkgs defaults whose parent options are disabled.
+        "8139TOO_8129" = unset;
+        "8139TOO_PIO" = unset;
+        BRIDGE_VLAN_FILTERING = unset;
+        NF_TABLES_BRIDGE = unset;
+        NVIDIA_SHIELD_FF = unset;
+        SCSI_LOWLEVEL_PCMCIA = unset;
+        PPP_FILTER = unset;
+        PPP_MULTILINK = unset;
+        SLIP_COMPRESSED = unset;
+        SLIP_SMART = unset;
+        RT2800USB_RT53XX = unset;
+        RT2800USB_RT55XX = unset;
+        RTW88 = unset;
+        RTW88_8822BE = unset;
+        RTW88_8822CE = unset;
+        BT_HCIBTUSB_AUTOSUSPEND = unset;
+        BT_HCIBTUSB_MTK = unset;
+        BT_HCIUART = unset;
+        BT_HCIUART_QCA = unset;
+        BT_HCIUART_SERDEV = unset;
+        BT_QCA = unset;
+        CFG80211_DEBUGFS = unset;
+        MAC80211_DEBUGFS = unset;
         WLAN = no;
         WIRELESS = no;
-        CFG80211 = no; # dependents of WIRELESS — explicit so the flag can go away
-        MAC80211 = no;
         BT = no;
         ETHERNET = no;
         USB_NET_DRIVERS = no;
-        USB_USBNET = no; # disables USB network adapters and modems
         TUN = no;
-        TAP = no;
-        MACVTAP = no;
-        IPVTAP = no;
+        MACVLAN = no;
+        MACVTAP = unset;
+        IPVLAN = no;
+        IPVTAP = unset;
         VETH = no;
         BRIDGE = no;
         BONDING = no;
@@ -66,17 +88,13 @@ in
         VIRTIO_NET = no; # VM NICs — do NOT depend on ETHERNET
         VMXNET3 = no;
         VSOCKETS = no;
-        THUNDERBOLT = no; # thunderbolt-net + DMA
         USB4 = no;
         PPP = no; # IP over serial modems
-        IPWIRELESS = no; # selects PPP in nixos common-config
-        PCMCIA = no; # legacy cardbus (required by IPWIRELESS)
         PCCARD = no;
-        CARDBUS = no;
         SLIP = no;
         WAN = no; # common-config sets =yes — WAN core (LAPB/X.25)
         HAMRADIO = no; # common-config sets =yes on <7.1 — amateur-radio core
-        AX25 = no; # radio/serial IP
+        AX25 = unset;
         IEEE802154 = no;
         NFC = no;
         MHI_BUS = no; # PCIe WWAN modems (Fibocom/Quectel)
@@ -92,7 +110,6 @@ in
         MEDIA_USB_SUPPORT = yes;
         MEDIA_CAMERA_SUPPORT = yes;
         VIDEO_DEV = yes;
-        VIDEO_V4L2 = yes;
         VIDEOBUF2_CORE = yes;
         VIDEOBUF2_VMALLOC = yes;
         VIDEOBUF2_V4L2 = yes;
@@ -101,14 +118,12 @@ in
 
         # PCIe/MIPI laptop cameras (Intel IPU3/IPU6 + sensors) as modules.
         # Some need firmware — see README "Cameras".
-        IPU3 = module;
         VIDEO_OV5693 = module;
         VIDEO_OV8856 = module;
         VIDEO_OV2680 = module;
         VIDEO_HI556 = module;
         VIDEO_HI846 = module;
         VIDEO_OV7251 = module;
-        VIDEO_GC0310 = module;
       });
     }
   );
