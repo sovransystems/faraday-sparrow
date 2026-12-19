@@ -7,6 +7,8 @@
 
 ## Assessment
 
+Faraday Sparrow implements stateless signing sessions with upstream Sparrow, a live NixOS image, and user-supplied seed and wallet-policy restoration.
+
 The original build, option-merging, pinning, and fail-open kernel-configuration findings have been remediated. The project now has a strict kernel build, a shared canonical policy, runtime verification, and source-audited module-artifact checks.
 
 The current release candidate passes its defined static and artifact checks. The next milestone is operational hardening: exact-image runtime validation, a production profile, narrower USB permissions, and a smaller closure.
@@ -38,6 +40,16 @@ ISO SHA-256:
 No mapped prohibited module artifact was found in the candidate's squashfs or initrd payload.
 
 Parent-only and legacy policy symbols rely on the configuration check. Artifact mappings must be reviewed when the kernel changes. Checking a module tree does not prevent later privileged introduction of replacement modules.
+
+## Stateless-session evidence and limits
+
+Earlier development images passed the project session-erasure test within its tested scope. The live design uses RAM-backed state, no swap, and volatile logging.
+
+This supports the intended workflow: no secret keys, wallet database, or previous signing session need to remain on the signer for its next use.
+
+It does not prove that attached storage cannot be written, that privileged malware cannot copy secrets, or that power loss guarantees forensic erasure.
+
+A SeedQR restores seed material. Multisig and other complex wallets can also require descriptor or policy restoration.
 
 ## Runtime evidence
 
@@ -101,6 +113,6 @@ A production release should record:
 2. Passing canonical configuration and artifact checks.
 3. ISO hash and direct inspection of shipped module payloads.
 4. QEMU results tied to that exact ISO hash.
-5. Camera, QR, wallet, air-gap, and session tests on intended hardware.
+5. Camera, SeedQR import, QR signing, air-gap, and independent-session tests on intended hardware.
 6. Production-profile configuration and remaining untested areas.
 7. Documentation that matches the tested image.

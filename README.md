@@ -1,33 +1,102 @@
 # Faraday Sparrow
 
-**Full Sparrow, offline by design, on a NixOS live USB.**
+**A stateless Bitcoin signer using your laptop, a USB stick, and Sparrow.**
 
-Faraday Sparrow turns an x86_64 laptop into a QR-based Bitcoin transaction signer. It combines the complete Sparrow application, a network-disabled kernel policy, and a RAM-backed signing session.
+Turn a laptop you already own into an offline signing environment. Boot the USB, import your wallet from your own SeedQR, and use Sparrow to review and sign transactions over QR.
 
-A watch-only coordinator prepares and broadcasts transactions. Faraday Sparrow reviews and signs them over QR; seed material and private keys are not part of that exchange.
+When you shut down, no wallet or signing session needs to remain on the signer. Next time, start a fresh session and bring your SeedQR again.
+
+**No dedicated signing hardware. No custom wallet application. No signer wallet database to preserve.**
+
+Your SeedQR brings the wallet back. The signer starts fresh.
 
 > **Status:** release candidate. Kernel and artifact checks are passing, and development images have passed QEMU and real-USB tests. This is an internally reviewed project, not an independently audited product.
 
-## Design
+## How it works
 
-- **Full Sparrow:** use Sparrow's transaction review and PSBT tooling on the signing display.
-- **Kernel-level network reduction:** listed network drivers and subsystems are disabled in the kernel configuration, not merely blacklisted in userspace.
-- **Fail-closed configuration:** `ignoreConfigErrors` is disabled, so prohibited settings cannot be silently discarded.
-- **Shared verification policy:** build-time checks and the guest `verify-airgap` command use the same canonical policy.
-- **Artifact inspection:** an audited symbol-to-module mapping checks for prohibited kernel module artifacts.
-- **Volatile session:** the live environment uses RAM-backed session state, no swap, and volatile logging.
-- **Pinned build inputs:** Nix and `flake.lock` define the image; each release is identified by its ISO SHA-256 hash.
+### 1. Make your signer USB
+
+Build Faraday Sparrow and flash it to a USB stick. The USB contains the signing environment—not your long-term wallet state.
+
+### 2. Start a signing session
+
+Boot your laptop from the USB. Sparrow starts in a fresh live environment with no network connection required.
+
+Open a terminal with `Super+t` and verify the image before importing signing material:
+
+```bash
+ip link
+verify-airgap
+echo $?
+```
+
+The release gate requires only `lo`, `FARADAY: SEALED`, and exit status `0`.
+
+### 3. Bring your wallet
+
+Import your own SeedQR or another trusted seed backup into Sparrow for this session.
+
+SeedQR import is signer-only. A SeedQR contains secret seed material: never import one supplied by a coordinator or another untrusted party, and protect it as carefully as a written seed backup.
+
+For multisig or other complex wallets, restore the required wallet policy or descriptor information alongside the seed. A SeedQR alone does not describe every possible wallet.
+
+### 4. Pair your coordinator once
+
+Export the wallet's public output descriptor:
+
+```text
+File > Export Wallet > Output Descriptor
+```
+
+Import it into your watch-only coordinator. The coordinator can retain this public wallet information, so you do not need to pair again after every session.
+
+It can monitor the wallet and prepare transactions, but it cannot spend without your signer.
+
+### 5. Review and sign
+
+The coordinator displays an unsigned PSBT as QR codes. Scan it with the signer, review the transaction in Sparrow, and sign it.
+
+Check recipients, amounts, fees, and change behavior on the signer display. Return the signed PSBT to the coordinator by QR for broadcast.
+
+### 6. Power off
+
+End the session and power off the laptop.
+
+Your seed backup remains with you. Your coordinator retains its public watch-only wallet. The signer requires no secret keys, wallet database, or previous session state for its next use.
+
+Boot, restore, and sign again whenever you need it.
 
 ## Transaction flow
 
 ```text
-Signer       -- output descriptor QR --> Watch-only coordinator
+Initial pairing:
+Signer       -- public descriptor QR --> Watch-only coordinator
+
+Each signing session:
+Your SeedQR  -- seed import          --> Signer
 Coordinator  -- unsigned PSBT QR     --> Signer
 Signer       -- signed PSBT QR       --> Coordinator
 Coordinator  -- broadcast            --> Bitcoin network
 ```
 
-The coordinator can watch addresses and construct transactions, but it cannot spend without a signature from the signer.
+SeedQR import and coordinator communication are separate workflows.
+
+## What stateless means
+
+Stateless means the signer does not need to retain wallet secrets, wallet files, or signing-session state between uses. Each session is independent of previous signer sessions.
+
+It does not mean attached storage cannot be written or that power loss guarantees forensic erasure.
+
+## Why Faraday Sparrow
+
+- **Ordinary hardware:** use an x86_64 laptop with a supported camera and a USB stick.
+- **Upstream Sparrow:** use Sparrow's wallet interface, transaction review, and signing operations rather than a bespoke wallet application.
+- **Fresh sessions:** restore the wallet when needed instead of preserving signer state.
+- **Coordinator independence:** use a coordinator with a compatible PSBT-over-QR workflow.
+- **Kernel-level network reduction:** listed network drivers and subsystems are disabled in the kernel configuration, not merely blacklisted.
+- **Fail-closed configuration:** `ignoreConfigErrors` is disabled.
+- **Shared verification policy:** build-time checks and `verify-airgap` use the same canonical policy.
+- **Artifact inspection:** an audited mapping checks for prohibited kernel module artifacts.
 
 ## Build
 
@@ -51,7 +120,7 @@ The first uncached build may compile the kernel. Review `flake.lock` changes as 
 
 The first command validates the generated kernel configuration. The second checks mapped artifacts in the evaluated module output.
 
-The artifact mapping is specific to the reviewed kernel source. Re-review `policy/network-kernel-artifacts.txt` after kernel updates.
+Re-review `policy/network-kernel-artifacts.txt` against Kconfig and Kbuild after kernel updates.
 
 ## Flash
 
@@ -64,50 +133,6 @@ sync
 ```
 
 This erases the destination device.
-
-## Use
-
-### 1. Boot and verify
-
-Open a terminal with `Super+t` and run:
-
-```bash
-ip link
-verify-airgap
-echo $?
-```
-
-The release gate requires:
-
-- Only `lo` in the interface listing
-- `FARADAY: SEALED`
-- Exit status `0`
-
-Run this gate on the exact image before importing signing material. Investigate failures and unexplained warnings.
-
-### 2. Pair the coordinator
-
-Create or import the signing wallet in Sparrow, then export its output descriptor:
-
-```text
-File > Export Wallet > Output Descriptor
-```
-
-Import the descriptor into the watch-only coordinator. Standard and Compact SeedQR workflows are supported through Sparrow; protect SeedQR cards as seed backups.
-
-### 3. Review and sign
-
-1. Construct the transaction in the coordinator and display its PSBT as QR codes.
-2. Open the transaction from QR on the signer.
-3. Verify recipient addresses, amounts, fees, and change behavior on the signer display.
-4. Sign and return the signed PSBT by QR.
-5. Broadcast from the coordinator.
-
-Sparrow desktop or another coordinator with a compatible UR, BBQr, or base64 QR workflow can be used. Test the complete workflow with your chosen coordinator before production use.
-
-### 4. End the session
-
-Close Sparrow and power off the machine. The RAM-backed session ends, although this does not undo explicit writes to attached storage.
 
 ## Verification status
 
@@ -138,11 +163,11 @@ Use controlled hardware and USB peripherals, protect physical custody of the sig
 
 The current image does not implement verified boot and retains development-oriented local access (`nixos` / `nixos`, terminal, and password-protected `sudo`). A RAM-backed session is not a storage write blocker.
 
-These boundaries, including BadUSB and privileged local modification, are defined in [THREAT-MODEL.md](THREAT-MODEL.md).
+The threat model covers BadUSB, privileged local modification, build-input trust, and hardware assumptions.
 
 ## Documentation
 
-- [THREAT-MODEL.md](THREAT-MODEL.md) — controls, assumptions, and attacker coverage
+- [THREAT-MODEL.md](THREAT-MODEL.md) — stateless model, controls, and attacker coverage
 - [SECURITY_AUDIT.md](SECURITY_AUDIT.md) — verification evidence and engineering backlog
 - [WHY-NOT.md](WHY-NOT.md) — alternatives and design trade-offs
 

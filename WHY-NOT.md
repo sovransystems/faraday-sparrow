@@ -1,16 +1,17 @@
 # Alternatives and trade-offs
 
-Faraday Sparrow is designed for a specific workflow: **full Sparrow on an offline laptop, QR-based PSBT transport, and a NixOS image with explicit kernel and artifact verification.**
+Faraday Sparrow is designed for a specific workflow: **stateless Sparrow signing sessions on an ordinary laptop, using a live USB, your own seed backup, and QR-based PSBT transport.**
 
 It is a strong fit when you want:
 
-- Sparrow's transaction-review and PSBT tooling on a large display
-- A watch-only coordinator of your choice
+- No dedicated signing hardware
+- Upstream Sparrow rather than a bespoke wallet application
+- No persistent secret or wallet state required on the signer
+- A watch-only coordinator that retains public wallet state
 - Network paths disabled in kernel configuration rather than only blacklisted
-- A declarative, pinned build with repeatable policy checks
-- A live session without routine persistent application state
+- A declarative, pinned build with explicit policy and artifact checks
 
-A dedicated signing device or a different live OS may be a better fit when hardware minimization, boot integrity, networking, persistence, or a smaller application is the priority.
+A dedicated signing device or another live OS may be a better fit when hardware minimization, boot integrity, networking, persistence, or a smaller application is the priority.
 
 ## Alternatives
 
@@ -29,14 +30,14 @@ Third-party features and maintenance status change. These comparisons are orient
 
 ## Trade-offs
 
-- **Laptop versus dedicated device:** a laptop provides a large display and familiar hardware, but has more hardware and firmware complexity.
+- **Ordinary laptop versus dedicated device:** a laptop provides a large display and familiar hardware, but has more hardware and firmware complexity.
+- **Stateless sessions versus persistent signer storage:** no signer wallet state needs to be preserved, but the wallet must be restored for each session. Complex wallets may require policy information in addition to a SeedQR.
 - **Full Sparrow versus a minimal signer:** Sparrow provides capable tooling at the cost of a larger application and graphical stack.
 - **QR versus wired transport:** QR avoids a data cable but requires compatible coordinators and can be cumbersome for large transactions.
-- **Volatile session versus persistence:** a live session reduces routine persistence but does not prevent writes to attached storage.
 - **Current image versus a hardened appliance:** development access remains, and verified boot is not yet implemented.
 
 ## Bottom line
 
-Choose Faraday Sparrow for its combination of **full Sparrow, QR signing, declarative NixOS construction, and verified kernel policy**.
+Choose Faraday Sparrow for **fresh Sparrow signing sessions using hardware you already have, without requiring persistent wallet state on the signer**.
 
-Choose another tool when its hardware model, application scope, transport, or boot-integrity design better fits your requirements.
+Choose another tool when its hardware model, application scope, transport, persistence model, or boot-integrity design better fits your requirements.
