@@ -1,172 +1,225 @@
-# Security Audit — Faraday Sparrow (Sparrow Signer USB)
+# Internal security review
 
-**Date:** 2026-12-17 · **Scope:** `flake.nix`, `configuration.nix`, and the claims made in `README.md`
-**Method:** static review; every priority/merge claim verified against nixos-25.11 module sources. Nix is not available in this environment, so no build was executed — the first remediation step is `nix flake check`.
+**Review type:** internal static review, remediation, and targeted verification
+**Independent audit:** none
+**Configuration baseline:** `9c66dea053fe171c1b1e8424ae69d6ff2fa8bd86`
+**Artifact-checker commit:** `d08084f5be8733c56cbc81aa1680326702bf2950`
 
-## Remediation log (applied 2026-12-17)
+This document describes the current state. The original pre-build review and its detailed historical analysis remain available in Git history.
 
-| ID | Status | What was done |
-|----|--------|---------------|
-| F1 | **Fixed** | `mkForce` on contested options; deleted `services.networkmanager.enable` and `isoImage.includeSystemClosureForVerification`; **plus a 4th eval bug found while fixing: `flake.nix` referenced an undefined `inputs` in `outputs` — now captured with `@inputs`** |
-| F2 | **Fixed** | `hardware.enableAllHardware = lib.mkForce false`, `hardware.firmware = lib.mkForce [ ]`, initrd list stands alone |
-| F3 | **Fixed** | Kernel adds: `CFG80211, MAC80211, VIRTIO_NET, VMXNET3, VSOCKETS, THUNDERBOLT, USB4, PPP, SLIP, AX25, IEEE802154, NFC, MHI_BUS = no`. `USB_SERIAL`/`USB_ACM` deliberately kept (Jade/HWI), with PPP/SLIP gone there is no IP path |
-| F4 | **Partially fixed** | `ignoreConfigErrors` kept deliberately (first-build safety) but release gate is now mandatory in README; `CFG80211/MAC80211` set explicitly to enable dropping the flag after a clean build |
-| F5 | **Fixed** | Both inputs pinned to commits (nixpkgs `b6018f87…`, btc-clients-nix `42e933f6…`); README instructs committing `flake.lock` + recording ISO sha256 |
-| F6 | **Fixed** | root locked (`initialHashedPassword = mkForce "!"`), `wheelNeedsPassword = mkForce true`, extraGroups forced clean |
-| F7 | **Fixed** | docs `mkForce false` |
-| F8 | Accepted | Physical custody + ISO sha256 discipline documented; Secure Boot out of scope |
-| F9 | **Partially fixed** | `hardware.ledger.enable = true`, `hidraw`/`usb` uaccess udev rules added; BadUSB risk remains inherent (documented) |
-| F10 | Accepted | X11 retained (Sparrow stack); noted |
-| F11 | **Fixed** | sysctls added |
-| F12 | **Partially fixed** | git disabled, memtest86 dropped; channel/rsync/stdenv trim left optional |
-| F13 | Documented | README note: rebuild + re-verify cadence |
-| F14 | **Fixed** | i3 kiosk config rewritten against the real NixOS i3 module API (`configFile` + generated i3 config); the earlier `window.rules` / attrs `config` / `extraConfig` forms were phantom options (Home Manager's API, not NixOS) |
+## Executive assessment
 
-**2026-12-17, first build:** eval surfaced three further phantom options (`isoImage.supportedFileSystems`, `windowManager.i3.config`, `windowManager.i3.extraConfig`). Removed/replaced after verifying the complete option surface against the pinned nixpkgs commit (iso-image.nix, i3.nix, both display-manager module trees, accountsservice, ledger, memtest).
+The project now has a substantially stronger verification story than the original static review suggested:
 
-**2026-12-17, first build #2:** kernel config merge — `common-config.nix` defines `AX25 = module`, `HAMRADIO = yes`, `WAN = yes` at the same priority as `structuredExtraConfig`; equal-priority conflicts abort the build. Every `structuredExtraConfig` value is now `lib.mkForce`d (policy wins), and `HAMRADIO`/`WAN` — which common-config silently turns ON — joined the kill-list.
+- The NixOS configuration evaluates and builds.
+- Kernel configuration errors are no longer ignored.
+- The network policy is shared between host-side and runtime checks.
+- The strict kernel configuration builds and passes its canonical policy check.
+- Prohibited module-artifact mappings have been reviewed against Linux 6.12.93 Kconfig and Kbuild sources.
+- Both module payloads in the inspected release-candidate ISO passed the mapped artifact check.
 
-**2026-12-17, first build #3:** `services.accounts-daemon.enable` — `lightdm.nix` sets it `true` unconditionally (set-session + `wants=`). Dropped our `false` rather than forcing: AccountsService is display-manager plumbing (local session metadata), not network surface.
+The principal remaining risks are not fixed by adding more module blacklists. They concern privileged local access, BadUSB, broad USB permissions, writable attached storage, development and production profile mixing, unnecessary closure contents, and the absence of verified boot.
 
-**Still open:** run `nix flake check` / first build on a Linux x86_64 host — static analysis cannot replace one successful evaluation; then execute the README release gate on the booted stick.
+The system should therefore be described as a security-focused release candidate with explicit limitations, not as an unconditionally exfiltration-proof signer.
 
-## Verdict
+## Current verification snapshot
 
-The design is sound (stateless, no network hardware, camera-only QR path), but **the configuration as written does not evaluate** (two hard module conflicts and one invalid option), and several README claims (no firmware, docs off, initrd minimal) **do not survive module merging**. None of this is unfixable — most fixes are one-liners — but do not flash a stick until F1–F5 are fixed and verified.
+### Release-candidate image
 
-## Findings
-
-| ID | Severity | Finding |
-|----|----------|---------|
-| F1 | **Critical** | Config fails to evaluate: 2 conflicting definitions + 1 invalid option |
-| F2 | **High** | `hardware.enableAllHardware = true` (from the installer) defeats the no-firmware claim and loads extra kernel drivers |
-| F3 | **High** | Network kill-list misses `VIRTIO_NET`, Thunderbolt, PPP/SLIP, IEEE 802.15.4, NFC, PCIe WWAN |
-| F4 | **High** | `ignoreConfigErrors = true` can silently drop the air-gap disables |
-| F5 | **High** | Supply chain unpinned: no `flake.lock`, floating `btc-clients-nix` and `nixos-25.11` |
-| F6 | **Medium** | Root has an empty password and sudo is passwordless (installer defaults) |
-| F7 | **Medium** | "Docs disabled" claim false — `mkImageMediaOverride` forces them on |
-| F8 | **Medium** | No boot integrity: the USB stick can be silently reflashed (evil maid) |
-| F9 | **Medium** | USB trust model: BadUSB keystroke injection; hardware-wallet udev rules missing |
-| F10 | Low | X11 keylogging surface for any local client |
-| F11 | Low | No kernel hardening sysctls |
-| F12 | Low | Closure contains git, rsync, a nixpkgs channel, stdenv — "only Sparrow" is inaccurate |
-| F13 | Low | Kernel pin (`linux_6_12`) and branch pin will age; no update process |
-| F14 | Low | Unverified option syntax in `configuration.nix` (i3 `window.rules`) |
-
-## F1 — Critical: the flake does not evaluate (verified against sources)
-
-Three independent breakages in `configuration.nix`:
-
-1. **`networking.networkmanager.enable`** — `installation-device.nix` sets it `true` plainly; we set `false` plainly. Two plain definitions of a boolean that differ → "conflicting definition values" eval error.
-2. **`hardware.enableRedistributableFirmware`** — `all-hardware.nix` sets it `true` plainly (because `installation-cd-base.nix` sets `hardware.enableAllHardware = true` plainly, and we never disable it); we set `false` plainly → same eval error.
-3. **`services.networkmanager.enable`** — this option does not exist (the real one is `networking.networkmanager.*`), and **`isoImage.includeSystemClosureForVerification`** does not exist (the real one is `isoImage.includeSystemBuildDependencies` [2](https://github.com/NixOS/nixpkgs/blob/master/nixos/modules/installer/cd-dvd/iso-image.nix)) → "option does not exist" eval errors.
-
-**Fix:**
-
-```nix
-hardware.enableAllHardware = lib.mkForce false;          # kills the source of F2 too
-networking.networkmanager.enable = lib.mkForce false;
-# delete: services.networkmanager.enable
-# delete: isoImage.includeSystemClosureForVerification
+```text
+SHA-256:
+9ec2effd065de3dc8f3e6f3ed52c939eb52fa0853274630fd22c553a6acc9873
 ```
 
-## F2 — High: `hardware.enableAllHardware = true` breaks two claims
+This is the canonical-policy release candidate. Older tested images must not be substituted for it in release evidence.
 
-Even after the F1 conflicts are resolved the wrong way (e.g. only mkForcing `enableRedistributableFirmware`), keeping `enableAllHardware = true` means:
+### Build-time and artifact results
 
-- **"No firmware" is false:** `hardware.firmware` is a **list option and lists merge by concatenation** — our `hardware.firmware = [ ]` contributes nothing and cannot clear firmware another module adds. Only `lib.mkForce [ ]` or removing the source (`enableAllHardware = false`) works.
-- **Initrd bloat + drivers:** `all-hardware.nix` concatenates many modules into `boot.initrd.availableKernelModules`, including `virtio_net`, `vmxnet3`, `vsock`, and FireWire (`ohci1394`, `sbp2`). Note **`VIRTIO_NET` does not depend on `ETHERNET`** in Kconfig — our `ETHERNET = no` does not kill it.
+| Check | Result | Scope |
+|---|---|---|
+| Strict kernel configuration | Pass | `ignoreConfigErrors = false`; configuration builds strictly |
+| Canonical policy | Pass | All current policy entries satisfied |
+| Policy classification | Complete for current snapshot | 46 symbols classified |
+| Audited artifact relations | Checked | 47 direct or shared module relations |
+| Evaluated full module output | Pass | 6,283 artifacts inspected |
+| Release-candidate squashfs | Pass | 79 shipped module artifacts inspected |
+| Release-candidate initrd | Pass | 79 shipped module artifacts inspected |
+| EFI payload | Inspected | GRUB, rEFInd, and configuration; no Linux module payload |
+| Negative control | Pass | Synthetic `ppp_generic.ko.xz` produced a match and exit status `1` |
 
-**Fix:** `hardware.enableAllHardware = lib.mkForce false;` (as in F1) plus, defensively, `hardware.firmware = lib.mkForce [ ];`.
+No mapped prohibited module artifact was found in the inspected squashfs or initrd payload.
 
-## F3 — High: incomplete network kill-list
+The checker distinguishes direct module producers from shared supporting artifacts. A shared-artifact match would require investigation and would not independently prove that a particular policy symbol was enabled.
 
-`WLAN/WIRELESS/BT/ETHERNET/USB_NET = no` is good but does not cover every path to a network interface:
+The ISO inspection was performed manually. A fully repeatable build, ISO-inspection, and QEMU release workflow remains an engineering task.
 
-| Missed option | Threat |
-|---|---|
-| `VIRTIO_NET` (survives `ETHERNET=n`), `VMXNET3`, `VSOCKETS` | network inside VMs (QEMU/VirtualBox/VMware) |
-| `THUNDERBOLT`, `USB4` (incl. `THUNDERBOLT_NET`) | Thunderbolt networking; also DMA |
-| `PPP`, `SLIP` | IP over USB-serial LTE/hotspot modems |
-| `IEEE802154`, `NFC` | USB radio dongles (802.15.4/6LoWPAN), NFC |
-| `MHI_BUS` / MHI WWAN | PCIe LTE modems (Fibocom/Quectel) |
+### Runtime evidence
 
-Mitigating: no firmware (F2) stops most of these in practice, and there is no network userspace. Still, add `= no` for each line above — it is free. Verify with `zgrep` afterwards (README already has the commands).
+Earlier development images produced the following results:
 
-## F4 — High: `ignoreConfigErrors = true` can silently defeat the whole design
+- QEMU with an emulated e1000 NIC started Sparrow automatically.
+- `ip link` showed only `lo`.
+- `verify-airgap` reported `FARADAY: SEALED` and returned `0`.
+- Real-USB boot succeeded.
+- Camera operation succeeded on the tested hardware.
+- The air-gap check passed on the tested hardware.
+- The project amnesia/session-erasure test passed within its tested scope.
 
-The air-gap claim rests on `structuredExtraConfig` values that this flag allows the build to ignore when they conflict (e.g. `WIRELESS = no` vs dependents like `CFG80211`). A silent partial application is the worst failure mode for this project.
+Expected QEMU warnings included unavailable camera and hardware-wallet devices. An `sshd` warning referred to the presence of the executable, not an active SSH service.
 
-**Fix:** (a) keep the flag only for the first build; (b) treat runtime verification as a **release gate, not a suggestion** — boot the stick and confirm before first use:
+**The exact `9ec2effd…` release candidate has artifact-verification evidence but has not received a newly documented QEMU or hardware run in this verification session.** Its runtime release gate remains open.
 
-```bash
-zgrep -E 'CONFIG_(WLAN|WIRELESS|BT|ETHERNET|USB_NET|VIRTIO_NET|THUNDERBOLT|PPP|SLIP|IEEE802154|NFC|MHI)' /proc/config.gz
-ip link          # only `lo`
-lsmod            # no network modules
-```
+## Original findings: current status
 
-(c) better: explicitly set the dependents too (`CFG80211 = no; MAC80211 = no; …`) and drop `ignoreConfigErrors` entirely.
+| ID | Current status | Summary |
+|---|---|---|
+| F1 | Fixed | Evaluation conflicts and invalid options were remediated; evaluation and builds completed |
+| F2 | Fixed | Inherited all-hardware and firmware behavior was corrected |
+| F3 | Fixed for the defined policy | Network coverage was expanded and consolidated into the canonical policy |
+| F4 | Fixed | `ignoreConfigErrors` is disabled; strict configuration and runtime checks are used |
+| F5 | Fixed | Build inputs are pinned and locked |
+| F6 | Fixed with residual profile risk | Root is locked and `sudo` requires a password; development credentials and terminal access remain |
+| F7 | Fixed | Documentation options are explicitly overridden |
+| F8 | Open, accepted residual | No verified boot; physical image replacement remains possible |
+| F9 | Partially mitigated | Wallet rules were added; BadUSB and broad USB/raw-device access remain |
+| F10 | Accepted residual | X11 local-client isolation risk remains |
+| F11 | Fixed | Kernel-hardening sysctls were added |
+| F12 | Partially addressed | General installer packages and inactive `sshd` remain in the closure |
+| F13 | Ongoing | Kernel and input updates require review, mapping maintenance, and retesting |
+| F14 | Fixed | Sparrow startup and i3 integration use the actual wrapped executable and valid module configuration |
 
-## F5 — High: supply chain is unpinned
+## Open findings and engineering decisions
 
-`flake.nix` floats: `btc-clients-nix` has no ref, `nixpkgs` tracks the moving `nixos-25.11` branch, and **no `flake.lock` is committed** — the first `nix build` resolves whatever upstream is *that day*. A compromised `emmanuelrosa/btc-clients-nix` (or branch rewrite) would change what you boot as your signer.
+### A1 — Privileged local access can undermine the static air gap
 
-Positive: btc-clients-nix downloads Sparrow from official releases and **PGP-verifies the manifest** against a bundled `publickey.asc` — but that key is bundled by the same repo, so it only helps if the repo commit is pinned.
+**Priority:** high
+**Status:** documented; production hardening incomplete
 
-**Fix:** pin both inputs to commit SHAs, run `nix flake lock`, review and commit `flake.lock`, and record `sha256` of the built ISO.
+The combination of terminal access, documented local credentials, `sudo`, USB storage, and loadable modules can allow privileged local code or a successful BadUSB chain to modify the running environment or introduce replacement modules.
 
-## F6 — Medium: empty root password + passwordless sudo
+Consequences:
 
-Verified in `installation-device.nix`: `users.users.root.initialHashedPassword = ""`, `users.users.nixos.initialHashedPassword = ""`, and `security.sudo.wheelNeedsPassword = mkImageMediaOverride false`. Physical keyboard access = root. Inherent to a kiosk, but the empty root password is avoidable:
+- Compiled-out drivers do not prevent all later module introduction.
+- Runtime verification is not a continuous integrity boundary.
+- Absolute claims about exfiltration are invalid.
 
-```nix
-users.users.root.initialHashedPassword = lib.mkForce "!";   # lock root
-security.sudo.wheelNeedsPassword = lib.mkForce true;        # mkForce(50) beats mkImageMediaOverride(60)
-```
+Planned work:
 
-## F7 — Medium: docs are NOT disabled
+- Separate production and development profiles.
+- Reduce unnecessary local privileges and access paths.
+- Reassess module-loading policy as part of a coherent production design.
+- Test the resulting profile rather than assuming a configuration change is sufficient.
 
-`installation-device.nix` sets `documentation.enable` and `documentation.nixos.enable` with `mkImageMediaOverride` (priority 60), which beats our plain `false` (priority 100) but **yields to `lib.mkForce`** (50) [1](https://nixos-and-flakes.thiscute.world/nixos-with-flakes/modularize-the-configuration). Same for the sudo setting in F6. Fix: `lib.mkForce false` on both doc options.
+### A2 — Attached storage and raw USB access are broader than the session model implies
 
-## F8 — Medium: no boot/OS integrity
+**Priority:** high
+**Status:** open
 
-No Secure Boot or measured boot; anyone with minutes of access to the stick can reflash it with a modified signer that, e.g., shows correct addresses but leaks the seed via the screen/QR. Residual, but a signer makes it high-impact. Mitigations: physical custody (keep it on you), build from source yourself (this design does), record and compare the ISO `sha256` before each use, tamper-evident storage. For high-value keys consider a full-disk install with Secure Boot (lanzaboote) instead of a live USB.
+Volatile home state does not prevent writes to attached storage. Broad USB `uaccess` and `hidraw` rules also exceed a strict known-device allowlist.
 
-## F9 — Medium: USB trust model + hardware-wallet gap
+Planned work:
 
-- **BadUSB:** USB is fully enabled (by requirement). A malicious "camera"/charger can emulate a keyboard and inject commands (e.g. `Super+t` + shell commands) as the seat user. Accept with discipline: plug in only your own devices; consider physical port covers.
-- **Hardware wallets may not work:** no udev rules for Ledger/Trezor — HID device nodes default to root-only. Add `hardware.ledger.enable = true;` and vendor udev rules for Trezor (verify device IDs before use).
+- Document storage behavior precisely.
+- Collect actual wallet vendor and product identifiers.
+- Test narrower permissions against supported devices.
+- Avoid claiming read-only storage behavior until it is enforced and tested.
 
-## F10–F14 — Low
+### A3 — Development and production concerns share one profile
 
-- **X11:** any X client in the session can keylog. Minimal here; Wayland is the long-term fix.
-- **Sysctl hardening** (add):
+**Priority:** medium
+**Status:** open
 
-```nix
-boot.kernel.sysctl = {
-  "kernel.kptr_restrict" = 2;
-  "kernel.dmesg_restrict" = 1;
-  "kernel.unprivileged_bpf_disabled" = 1;
-  "kernel.yama.ptrace_scope" = 1;
-  "perf_event_paranoid" = 3;
-};
-```
+The current image is useful for development and testing but exposes behavior that should not automatically be carried into a production signer.
 
-- **Closure:** the installer profile ships `git` (mkDefault — disable it), `rsync`, full `stdenvNoCC`, a nixpkgs channel (`channel.nix`), busybox, jq. Harmless without network, but contradicts "only Sparrow" and inflates the ISO. Consider `programs.git.enable = lib.mkForce false;` and dropping installer conveniences (`channel.nix`, `clone-config.nix`) from the import chain if size/surface matters.
-- **Aging pins:** rebuild on new `linux_6_12` point releases / nixos-25.11 updates; re-run the F4 verification each time.
-- **Syntax:** i3 `window.rules` is likely `window.commands` in the NixOS i3 module — verify at first eval (UX, not security).
+Profile separation must preserve a reproducible test path for the production image. A development-only successful test must not be presented as production verification.
 
-## Positive findings
+### A4 — No verified boot
 
-- **sshd is off** — `installation-device.nix` sets `services.openssh.enable = mkDefault true`; our plain `false` wins. ✅
-- Volatile journal (`Storage=volatile`), no swap (both definitions empty), tmpfs `/tmp`; the live root itself is RAM-backed. ✅
-- Camera udev rule is `0660` scoped to group `video` — not world-readable. ✅
-- Module blacklists as defense-in-depth; `inputs.nixpkgs.follows = "nixpkgs"` avoids a second nixpkgs. ✅
-- README already contains runtime verification commands — promote them to a release gate (F4).
+**Priority:** high impact, accepted residual
+**Status:** not implemented
 
-## Recommended order
+A physically modified image could behave maliciously while appearing normal. ISO hashing alone cannot detect this after provisioning.
 
-1. F1 + F2 + F7 + F6 (one edit; makes the build correct and the claims true)
-2. F3 (kernel additions) and F4 (drop `ignoreConfigErrors`, verify)
-3. F5 (pin + lock + record ISO hash)
-4. F9 (udev rules), then F11 (sysctls), F12 (closure trim) as desired
+Secure Boot, measured boot, and dm-verity require an explicit design, key-management story, update process, and adversarial testing. No small configuration patch should be presented as a solution.
+
+### A5 — Closure surface remains larger than the signing application
+
+**Priority:** medium
+**Status:** open
+
+The image contains general installer-related packages and an inactive `sshd` executable. Presence is not equivalent to an active network service, but unnecessary contents increase review scope and potential local attack surface.
+
+Planned work:
+
+- Inventory the closure.
+- Distinguish runtime requirements from installer conveniences.
+- Remove unnecessary components incrementally.
+- Repeat boot, camera, QR, wallet, and verification tests after each material change.
+
+### A6 — X11 local-client risk
+
+**Priority:** accepted residual
+**Status:** documented
+
+The full Sparrow graphical stack currently relies on X11. A malicious local client can have greater visibility or input capability than a stronger isolation model would permit.
+
+This risk is related to, but distinct from, remote network exposure.
+
+### A7 — Verification mappings require maintenance
+
+**Priority:** medium process requirement
+**Status:** controlled for Linux 6.12.93; ongoing after updates
+
+Kconfig symbols and module filenames do not map one-to-one. Composite modules, parent options, built-in objects, and legacy symbols require explicit treatment.
+
+After a kernel update:
+
+- Re-review Kconfig and Kbuild evidence.
+- Update mappings only with source-backed reasons.
+- Keep unknown or new policy symbols fail-closed.
+- Run both positive and negative controls.
+- Inspect actual release payloads rather than relying only on evaluated outputs.
+
+### A8 — Release engineering is not yet fully repeatable
+
+**Priority:** medium
+**Status:** in progress
+
+Repeatable ISO build and QEMU smoke-test scripts are still needed. Release evidence should bind runtime output to the exact ISO hash and source revision.
+
+QEMU success does not replace hardware testing, and hardware success on an older image does not certify a new candidate.
+
+## Accepted threat-model exclusions
+
+The following remain outside the implemented controls:
+
+- Compromised build inputs or build hosts
+- Hardware and firmware implants
+- Physical custody failures
+- Observation of seed entry, screens, or QR codes
+- Malicious USB devices that achieve a privileged local chain
+- Malicious local X11 clients
+- Forensic guarantees about memory or attached-storage erasure
+
+These exclusions must remain visible in user-facing documentation.
+
+## Positive engineering properties
+
+- A single canonical network policy reduces configuration and runtime checker drift.
+- Strict kernel configuration fails closed on prohibited settings.
+- FireWire and USB gadget paths are included rather than assumed away.
+- Artifact verification has an explicit, auditable mapping and a tested failure path.
+- The runtime verifier was observed failing correctly on a networked host.
+- Sparrow starts through the actual wrapped executable after i3 initialization.
+- Runtime warnings distinguish device absence and executable presence from proof of service activity.
+- Documentation now distinguishes volatile sessions from storage write prevention.
+
+## Recommended order of work
+
+1. Add repeatable build and QEMU smoke-test workflows.
+2. Boot-test the exact `9ec2effd…` candidate and record hash-bound results.
+3. Separate production and development profiles with explicit test coverage.
+4. Narrow USB permissions only after collecting identifiers and testing devices.
+5. Reduce unnecessary closure contents.
+6. Repeat hardware, QR, and session-erasure testing.
+7. Treat verified boot as a separate, carefully designed program.
