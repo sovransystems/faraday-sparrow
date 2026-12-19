@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+policy="$repo_root/policy/network-kernel-symbols.txt"
+mapping="$repo_root/policy/network-kernel-artifacts.txt"
+attr=".#nixosConfigurations.faraday.config.boot.kernelPackages.kernel.modules.outPath"
+
+die() {
+    printf "ERROR: %s\n" "$*" >&2
+    exit 2
+}
+
+if (( $# > 1 )); then
+    die "usage: check-kernel-artifacts [module-tree]"
+fi
+
+[[ -r "$policy" ]] || die "cannot read $policy"
+[[ -r "$mapping" ]] || die "cannot read $mapping"
+
+declare -A in_policy=()
+declare -A class_for=()
+declare -A modules_for=()
+declare -A evidence_for=()
+policy_symbols=()
+
+while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ -z "$line" || "$line" == \#* ]]; then
+        continue
+    fi
+    [[ "$line" =~ ^[A-Z0-9_]+$ ]] || die "invalid policy symbol: $line"
+    [[ -z "${in_policy[$line]+present}" ]] || die "duplicate policy symbol: $line"
+    in_policy[$line]=1
+    policy_symbols+=("$line")
+done < "$policy"
+
+(( ${#policy_symbols[@]} > 0 )) || die "empty network policy"
+
+while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ -z "$line" || "$line" == \#* ]]; then
+        continue
+    fi
+
+    IFS="|" read -r symbol class modules evidence <<< "$line"
+    [[ "$symbol" =~ ^[A-Z0-9_]+$ ]] || die "invalid mapping row: $line"
+    [[ -n "${in_policy[$symbol]+present}" ]] || die "mapping is outside policy: $symbol"
+    [[ -z "${class_for[$symbol]+present}" ]] || die "duplicate mapping: $symbol"
+    [[ -n "$evidence" ]] || die "missing mapping evidence: $symbol"
+
+    case "$class" in
+        direct|shared)
+            [[ "$modules" =~ ^[a-z0-9_]+(,[a-z0-9_]+)*$ ]] ||
+                die "invalid modules for $symbol: $modules"
+            ;;
+        parent|legacy)
+            [[ "$modules" == "-" ]] || die "$class symbol has modules: $symbol"
+            ;;
+        *)
+            die "invalid mapping class for $symbol: $class"
+            ;;
+    esac
+
+    class_for[$symbol]="$class"
+    modules_for[$symbol]="$modules"
+    evidence_for[$symbol]="$evidence"
+done < "$mapping"
+
+for symbol in "${policy_symbols[@]}"; do
+    [[ -n "${class_for[$symbol]+present}" ]] ||
+        die "policy symbol has no audited artifact classification: $symbol"
+done
+
+if (( $# == 1 )); then
+    modules_tree="$1"
+else
+    printf "Resolving kernel module output with nix eval; no build requested.\n"
+    modules_tree="$(cd "$repo_root" && nix eval --raw "$attr")"
+fi
+
+[[ -n "$modules_tree" && -d "$modules_tree" ]] ||
+    die "module output is absent or is not a directory: $modules_tree"
+
+tmp="$(mktemp -d)"
+cleanup() {
+    rm -rf -- "$tmp"
+}
+trap cleanup EXIT
+
+find "$modules_tree" \
+    \( -type f -o -type l \) \
+    \( -name "*.ko" -o -name "*.ko.gz" -o -name "*.ko.xz" -o -name "*.ko.zst" \) \
+    -print0 > "$tmp/modules"
+
+declare -A artifact_paths=()
+artifact_count=0
+
+while IFS= read -r -d "" artifact; do
+    basename="${artifact##*/}"
+    case "$basename" in
+        *.ko.zst) module_name="${basename%.ko.zst}" ;;
+        *.ko.xz)  module_name="${basename%.ko.xz}" ;;
+        *.ko.gz)  module_name="${basename%.ko.gz}" ;;
+        *.ko)     module_name="${basename%.ko}" ;;
+        *)        continue ;;
+    esac
+
+    module_name="${module_name//-/_}"
+    module_name="${module_name,,}"
+
+    if [[ -n "${artifact_paths[$module_name]+present}" ]]; then
+        artifact_paths[$module_name]="${artifact_paths[$module_name]};$artifact"
+    else
+        artifact_paths[$module_name]="$artifact"
+    fi
+    ((artifact_count += 1))
+done < "$tmp/modules"
+
+(( artifact_count > 0 )) || die "no module artifacts found under $modules_tree"
+
+printf "Module output: %s\n" "$modules_tree"
+printf "Policy symbols classified: %s\n" "${#policy_symbols[@]}"
+printf "Module artifacts inspected: %s\n" "$artifact_count"
+
+findings=0
+checked_relations=0
+
+for symbol in "${policy_symbols[@]}"; do
+    class="${class_for[$symbol]}"
+    if [[ "$class" != "direct" && "$class" != "shared" ]]; then
+        continue
+    fi
+
+    IFS="," read -r -a expected <<< "${modules_for[$symbol]}"
+    for module in "${expected[@]}"; do
+        ((checked_relations += 1))
+        if [[ -n "${artifact_paths[$module]+present}" ]]; then
+            printf "MATCH [%s] %s -> %s\n" "$class" "$symbol" "$module"
+            printf "  Evidence: %s\n" "${evidence_for[$symbol]}"
+            IFS=";" read -r -a paths <<< "${artifact_paths[$module]}"
+            for artifact in "${paths[@]}"; do
+                printf "  %s\n" "$artifact"
+            done
+            ((findings += 1))
+        fi
+    done
+done
+
+if (( findings > 0 )); then
+    printf "FAIL: %d mapped artifact relation(s) matched.\n" "$findings" >&2
+    printf "Review every match; shared artifacts are not independently conclusive.\n" >&2
+    exit 1
+fi
+
+printf "PASS: no mapped direct or shared module artifacts were found.\n"
+printf "Coverage: all policy symbols classified; %d artifact relations checked.\n" \
+    "$checked_relations"
+printf "LIMIT: parent/legacy symbols and built-in objects require the Kconfig policy check.\n"
+printf "LIMIT: this module output check does not prove what a particular ISO contains.\n"

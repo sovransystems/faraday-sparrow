@@ -1,0 +1,54 @@
+# Audited against Linux 6.12.93 Kconfig and Kbuild.
+# Re-review this file when the kernel version or network policy changes.
+# Format: SYMBOL|CLASS|MODULES|EVIDENCE
+# direct: the symbol directly produces the listed top-level module(s).
+# shared: no unique module; listed supporting artifacts require review if present.
+# parent: directory/menu parent only, with no unique module artifact.
+# legacy: no current Kconfig/Kbuild artifact in the audited kernel source.
+# Module names are normalized with underscores; comma means multiple modules.
+WLAN|parent|-|drivers/net/Makefile: wireless directory parent only
+WIRELESS|parent|-|net/Makefile: wireless directory parent only
+CFG80211|direct|cfg80211|net/wireless/Makefile
+MAC80211|direct|mac80211|net/mac80211/Makefile
+BT|direct|bluetooth|net/bluetooth/Makefile
+ETHERNET|parent|-|drivers/net/Makefile: ethernet directory parent only
+FIREWIRE|direct|firewire_core|drivers/firewire/Makefile: firewire-core.o
+FIREWIRE_NET|direct|firewire_net|drivers/firewire/Makefile
+USB_NET_DRIVERS|parent|-|drivers/net/Makefile: USB network directory parent only
+USB_USBNET|direct|usbnet|drivers/net/usb/Makefile
+USB_GADGET|direct|udc_core|drivers/usb/gadget/udc/Makefile: udc-core.o
+USB_ETH|direct|g_ether|drivers/usb/gadget/legacy/Makefile
+USB_ETH_RNDIS|shared|libcomposite,usb_f_rndis|legacy/Kconfig selects USB_LIBCOMPOSITE and USB_F_RNDIS
+USB_CONFIGFS|shared|libcomposite|gadget/Kconfig selects USB_LIBCOMPOSITE
+USB_CONFIGFS_RNDIS|shared|libcomposite,u_ether,usb_f_rndis|gadget/Kconfig selects shared USB networking functions
+USB_CONFIGFS_ECM|shared|libcomposite,u_ether,usb_f_ecm|gadget/Kconfig selects shared USB networking functions
+USB_CONFIGFS_NCM|shared|libcomposite,u_ether,usb_f_ncm|gadget/Kconfig selects shared USB networking functions
+USB_G_SERIAL|direct|g_serial|drivers/usb/gadget/legacy/Makefile
+VIRTIO_NET|direct|virtio_net|drivers/net/Makefile
+VMXNET3|direct|vmxnet3|drivers/net/vmxnet3/Makefile
+VSOCKETS|direct|vsock|net/vmw_vsock/Makefile
+THUNDERBOLT|legacy|-|No current Kconfig/Kbuild definition; USB4 owns thunderbolt.o
+USB4|direct|thunderbolt|drivers/thunderbolt/Makefile
+PPP|direct|ppp_generic|drivers/net/ppp/Makefile
+SLIP|direct|slip|drivers/net/slip/Makefile
+AX25|direct|ax25|net/ax25/Makefile
+IEEE802154|direct|ieee802154|net/ieee802154/Makefile
+NFC|direct|nfc|net/nfc/Makefile
+MHI_BUS|direct|mhi|drivers/bus/mhi/host/Makefile
+MHI_BUS_EP|direct|mhi_ep|drivers/bus/mhi/ep/Makefile
+WAN|parent|-|drivers/net/Makefile: WAN directory parent only
+HAMRADIO|parent|-|drivers/net/Makefile: hamradio directory parent only
+TUN|direct|tun|drivers/net/Makefile
+TAP|direct|tap|drivers/net/Makefile
+VETH|direct|veth|drivers/net/Makefile
+BRIDGE|direct|bridge|net/bridge/Makefile
+DUMMY|direct|dummy|drivers/net/Makefile
+BONDING|direct|bonding|drivers/net/bonding/Makefile
+VLAN_8021Q|direct|8021q|net/8021q/Makefile; vlan_core is built in when enabled
+PCCARD|direct|pcmcia_core,pcmcia_rsrc|drivers/pcmcia/Makefile
+CARDBUS|shared|pcmcia_core|drivers/pcmcia/Makefile: cardbus.o joins pcmcia_core
+PCMCIA|direct|pcmcia|drivers/pcmcia/Makefile
+MACVLAN|direct|macvlan|drivers/net/Makefile
+MACVTAP|direct|macvtap|drivers/net/Makefile
+IPVLAN|direct|ipvlan|drivers/net/ipvlan/Makefile
+IPVTAP|direct|ipvtap|drivers/net/ipvlan/Makefile
