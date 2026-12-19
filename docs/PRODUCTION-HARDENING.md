@@ -402,8 +402,11 @@ Priority order follows the plan's own sequence.
 1. ~~**Fix the release evidence (F-M8)**~~ — done. One generated hash in
    `faraday-iso.sha256`, cross-checked against `README.md` and
    `SECURITY_AUDIT.md` by `static-checks`, so they cannot disagree again.
-2. **Build `faraday-prod`, boot it, run `verify-airgap` and
-   `faraday-verify-media`.** Expect `MEDIA-UNSAFE` on the first boot if `/iso`
+2. **Build `faraday-prod`, boot it, run `verify-airgap`,
+   `faraday-verify-media` and `faraday-verify-volatile`.** The third closes the
+   loop on the claim in `docs/AMNESIA-CLAIM.md` — `efivarfs` reachable read-write
+   is the expected finding here (F-M12), because the platform's own NVRAM is
+   persistent storage the OS can touch. Expect `MEDIA-UNSAFE` on the first boot if `/iso`
    is not in fact mounted read-only; `faraday-lock-media` is designed to fix
    exactly that, so a first-run failure here is informative, not surprising.
 3. **Run test B** before touching anything else: an immutability result changes

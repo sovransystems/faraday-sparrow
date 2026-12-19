@@ -136,6 +136,10 @@ This erases the destination device.
 
 ## Verification status
 
+The threat this addresses, and what it does not, is in
+[THREAT-MODEL.md](THREAT-MODEL.md). The short version — sign on the same machine,
+booted from the verified image, with the untrusted OS not running.
+
 Current release candidate. `faraday-iso.sha256` is authoritative — this block is
 checked against it by `tests/static-checks.sh`, so the two cannot drift apart.
 

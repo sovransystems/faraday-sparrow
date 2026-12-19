@@ -11,6 +11,10 @@ different claims and fail in different ways.
 Run all of these against the **exact ISO hash** you intend to release, and
 record the hash, hardware, and date with the results.
 
+`tests/runtime-runbook.md` is the printable bench checklist for the runtime
+half — pre-flight hash/device guards, the flash-then-baseline order, and the
+evidence rules for a machine that cannot hand you a log file.
+
 Host-side work comes first and is automated:
 
 ```bash
@@ -33,8 +37,11 @@ live in `tests/results/archive/` — kept for provenance, never flashed.
 
 Proves: session B knows nothing about session A.
 
-1. Boot the stick, run `verify-airgap` (`FARADAY: SEALED`, exit 0) and
-   `faraday-verify-media` (`FARADAY: MEDIA-OK`, exit 0).
+1. Boot the stick, run `verify-airgap` (`FARADAY: SEALED`, exit 0),
+   `faraday-verify-media` (`FARADAY: MEDIA-OK`, exit 0) and
+   `faraday-verify-volatile` (`FARADAY: VOLATILE-OK`, exit 0). The third one is
+   what backs the amnesia claim in `docs/AMNESIA-CLAIM.md`: nothing persistent is
+   reachable, mounted, swappable or resumable.
 2. Import the **test** seed (SeedQR or words) into Sparrow.
 3. Record where Sparrow put its state:
    ```bash

@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Faraday Sparrow — runtime volatility gate.
+#
+# Answers one question, on the running system, with evidence rather than
+# intent: after this machine loses power, is there any persistent medium that
+# could hold something the flashed image did not contain?
+#
+# Three things have to be true for the amnesia claim:
+#   1. no block device is reachable except the boot medium
+#   2. every mounted filesystem is RAM-backed, or mounted read-only, or is the
+#      read-only ISO itself
+#   3. there is no swap and no hibernate target to page state onto
+#
+# Usage: ./scripts/faraday-verify-volatile
+#
+# Exit status: 0 all clear (FARADAY: VOLATILE-OK), 1 otherwise.
+#
+# Env overrides exist only so the parsing can be tested off-device:
+#   FARADAY_PROC_MOUNTS, FARADAY_PROC_SWAPS, FARADAY_SYS_BLOCK, FARADAY_POWER_STATE
+set -uo pipefail
+
+proc_mounts=${FARADAY_PROC_MOUNTS:-/proc/mounts}
+proc_swaps=${FARADAY_PROC_SWAPS:-/proc/swaps}
+sys_block=${FARADAY_SYS_BLOCK:-/sys/block}
+power_state=${FARADAY_POWER_STATE:-/sys/power/state}
+suid_dumpable_file=${FARADAY_SUID_DUMPABLE:-/proc/sys/fs/suid_dumpable}
+core_pattern_file=${FARADAY_CORE_PATTERN:-/proc/sys/kernel/core_pattern}
+
+n_fail=0
+ok() { echo "  OK    $*"; }
+bad() { echo "  FAIL  $*"; n_fail=$((n_fail + 1)); }
+note() { echo "  NOTE  $*"; }
+
+# Filesystem types that cannot survive power loss, either because they live in
+# RAM (tmpfs, ramfs) or because they are kernel-internal (proc, sysfs, cgroup).
+# `overlay` is the nix store's writable layer, which NixOS binds over tmpfs on
+# live media; `squashfs`/`erofs` are the read-only image itself.
+volatile_fs="proc sysfs devtmpfs devpts tmpfs ramfs rootfs cgroup cgroup2
+securityfs pstore debugfs tracefs configfs fusectl bpf mqueue hugetlbfs autofs
+binfmt_misc nsfs overlay squashfs erofs"
+
+is_volatile() {
+  case " $(echo $volatile_fs) " in
+    *" $1 "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+echo "Runtime volatility: what is mounted, what is reachable"
+echo "======================================================"
+
+[ -r "$proc_mounts" ] || { echo "FAIL: cannot read $proc_mounts" >&2; exit 2; }
+
+# --- the boot medium, identified from the ISO mount -----------------------
+# iso9660 wins over squashfs: on live media the squashfs source is a loop
+# device, which says nothing about which physical disk is the stick. Device
+# names are matched by prefix rather than by stripping digits, because
+# nvme0n1p1 would become "nvme0n".
+boot_src=""
+fallback_src=""
+while read -r src _mnt type _opts _rest; do
+  case "$src" in /dev/*) ;; *) continue ;; esac
+  case "$type" in
+    iso9660) [ -n "$boot_src" ] || boot_src=$src ;;
+    squashfs) case "$src" in /dev/loop*) ;; *) [ -n "$fallback_src" ] || fallback_src=$src ;; esac ;;
+  esac
+done <"$proc_mounts"
+[ -n "$boot_src" ] || boot_src=$fallback_src
+boot_dev=""
+[ -n "$boot_src" ] && boot_dev=$(basename "$boot_src")
+
+# true when the given disk name is the disk a partition of the boot medium sits on
+is_boot_disk() {
+  case "$boot_dev" in
+    "$1" | "$1"[0-9]* | "$1"p[0-9]*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# --- 1. filesystems -------------------------------------------------------
+mounts_seen=0
+ram_backed=0
+while read -r src mnt type opts _rest; do
+  mounts_seen=$((mounts_seen + 1))
+  if is_volatile "$type"; then
+    ram_backed=$((ram_backed + 1))
+    continue
+  fi
+  case "$type" in
+    efivarfs)
+      bad "efivarfs mounted at $mnt — the platform's NVRAM is persistent storage reachable from the OS"
+      note "  this is a platform write, not a session write, but it is not in the ISO either"
+      ;;
+    *)
+      case ",$opts," in
+        *,ro,*)
+          ok "$mnt ($type) is mounted read-only"
+          ;;
+        *)
+          bad "$mnt ($type from $src) is writable persistent storage"
+          ;;
+      esac
+      ;;
+  esac
+done <"$proc_mounts"
+ok "$ram_backed of $mounts_seen mounts are RAM-backed or kernel-internal"
+
+# --- 2. block devices -----------------------------------------------------
+if [ -d "$sys_block" ]; then
+  for d in "$sys_block"/*; do
+    name=$(basename "$d")
+    case "$name" in
+      loop* | ram* | zram* | dm-*) continue ;;
+    esac
+    if [ -n "$boot_dev" ] && is_boot_disk "$name"; then
+      ok "/dev/$name is the boot medium and nothing else"
+    else
+      bad "/dev/$name is visible — a persistent block device the session could write"
+      note "  wanted: unavailable (controller not loaded), not merely unmounted"
+    fi
+  done
+  [ -n "$boot_dev" ] || note "no ISO or squashfs mount found; boot medium not identified"
+else
+  note "$sys_block not readable; skipping the block-device check"
+fi
+
+# --- 3. swap and hibernate ------------------------------------------------
+if [ -r "$proc_swaps" ]; then
+  swap_entries=$(tail -n +2 "$proc_swaps" | grep -c . || true)
+  if [ "$swap_entries" -eq 0 ]; then
+    ok "no swap devices active"
+  else
+    bad "$swap_entries active swap device(s) — session pages can outlive power-off"
+  fi
+else
+  note "$proc_swaps not readable; skipping the swap check"
+fi
+
+if [ -r "$power_state" ]; then
+  if grep -qw disk "$power_state" 2>/dev/null; then
+    bad "hibernate target present in $power_state — suspend-to-disk writes RAM to storage"
+  else
+    ok "no hibernate target: $(tr -s ' \n' ' ' <"$power_state")"
+  fi
+else
+  note "$power_state not readable; skipping the hibernate check"
+fi
+
+# --- 4. residue sources we can only report --------------------------------
+[ -r "$suid_dumpable_file" ] && note "fs.suid_dumpable=$(cat "$suid_dumpable_file")"
+[ -r "$core_pattern_file" ] && note "kernel.core_pattern=$(cat "$core_pattern_file")"
+note "DRAM contents are NOT covered by this gate: after a warm reboot or a"
+note "cold-boot attack the seed may still be resident. init_on_free=1 reduces"
+note "that window; it does not close it."
+
+echo "======================================================"
+if [ "$n_fail" -eq 0 ]; then
+  echo "FARADAY: VOLATILE-OK"
+  exit 0
+fi
+echo "FARADAY: VOLATILE-UNSAFE — $n_fail finding(s)"
+exit 1

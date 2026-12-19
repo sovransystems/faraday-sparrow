@@ -1,5 +1,23 @@
 # Threat model
 
+## The ordinary threat, and the answer
+
+You sign on a computer that is online and whose OS you cannot fully trust. Sparrow
+runs there with your keys loaded. Malware in that OS reads them — at import, while
+signing, or from storage afterwards. Commodity malware that searches for wallet
+files and seed phrases is enough; no targeted attacker is required.
+
+The answer is not a second device. Do the signing on the same machine, booted from
+a verified image, with that OS not running and no network. Malware can only take
+what it can reach: while the signer runs, the compromised OS has no process, no
+filesystem view and no network path; the seed lives in RAM belonging to the
+signer; and nothing is written to persistent storage, so nothing waits for that OS
+to come back.
+
+Everything below is the detail behind that paragraph. The gates that keep it
+honest are in `tests/`, and the storage half of the claim is in
+`docs/AMNESIA-CLAIM.md`.
+
 ## Security objective
 
 Faraday Sparrow provides stateless signing sessions using an ordinary laptop, a live USB, and Sparrow.
@@ -94,11 +112,22 @@ These mechanisms do not prevent writes to attached storage or establish secure e
 
 ## Privileged local modification
 
-The current image includes terminal access, documented local credentials, password-protected `sudo`, USB storage support, and loadable kernel modules.
+Two profiles exist, and they are not the same security story.
 
-A successful BadUSB chain or other privileged local process could modify the session or introduce replacement modules. Static kernel and artifact checks describe the delivered image; they do not create a continuing integrity boundary against such an attacker.
+`faraday` (development) keeps a terminal, documented local credentials and
+password-protected `sudo`. It is a build and debugging target; it is not a
+boundary and was never meant to be one.
 
-Separating development and production profiles is therefore a priority.
+`faraday-prod` removes the terminal from the image and from the window manager's
+bindings, gives the kiosk user no general `sudo`, drops the installer and unneeded
+tooling, blacklists the internal storage controllers, and remounts the boot medium
+read-only before the session starts.
+
+What remains in both: kernel modules are loadable by root, and no static check
+creates a continuing integrity boundary against an attacker who already has
+privileged local execution. The kernel and artifact checks describe the delivered
+image; they do not police it afterwards. The production profile's runtime gates
+have not yet been run — see `README.md` "Verification status".
 
 ## Operational requirements
 
@@ -113,8 +142,6 @@ Separating development and production profiles is therefore a priority.
 
 ## Planned hardening
 
-- Repeatable build, ISO-inspection, and QEMU workflows
-- Separate development and production profiles
-- Least-privilege USB rules based on tested device identifiers
-- Reduced installer and service closure
 - Verified boot as a dedicated design and validation program
+- Runtime validation of `faraday-prod` on hardware (the three gates, tests A and B)
+- Reducing the remaining trusted base: firmware, keyboard/EC, build host
