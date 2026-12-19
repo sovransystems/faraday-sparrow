@@ -53,11 +53,25 @@ if [ -r /proc/config.gz ] && command -v zcat >/dev/null 2>&1; then
   if ! config_text=$(zcat /proc/config.gz 2>/dev/null); then
     say_fail "could not decompress /proc/config.gz"
   else
-    leaks=$(printf "%s\n" "$config_text" | grep -E "^CONFIG_(WLAN|WIRELESS|CFG80211|MAC80211|BT|ETHERNET|FIREWIRE|FIREWIRE_NET|USB_NET_DRIVERS|USB_USBNET|USB_NET_[A-Z0-9_]+|USB_GADGET|USB_ETH|USB_ETH_RNDIS|USB_CONFIGFS|USB_CONFIGFS_RNDIS|USB_CONFIGFS_ECM|USB_CONFIGFS_NCM|USB_G_SERIAL|VIRTIO_NET|VMXNET3|VSOCKETS|THUNDERBOLT|USB4|PPP|SLIP|AX25|IEEE802154|NFC|MHI_BUS|MHI_BUS_EP|WAN|HAMRADIO|TUN|TAP|VETH|BRIDGE|BRIDGE_[A-Z0-9_]+|DUMMY|BONDING|VLAN_8021Q|PCCARD|CARDBUS|PCMCIA|MACVLAN|MACVTAP|IPVLAN|IPVTAP)=[ym]" || true)
-    if [ -z "$leaks" ]; then
-      say_pass "all checked network CONFIG_* symbols are unset"
-    else
-      say_fail "network options compiled in: $(echo "$leaks" | tr "\n" " ")"
+    status=0
+    while IFS= read -r symbol; do
+      [ -z "$symbol" ] && continue
+      case "$symbol" in \#*) continue ;; esac
+      leak=$(printf "%s\n" "$config_text" | grep -E "^CONFIG_${symbol}=[ym]$" || true)
+      if [ -n "$leak" ]; then
+        say_fail "prohibited kernel option: $leak"
+        status=1
+      fi
+    done < @policyFile@
+
+    family_leaks=$(printf "%s\n" "$config_text" | grep -E "^CONFIG_USB_NET_[A-Z0-9_]+=[ym]$" || true)
+    if [ -n "$family_leaks" ]; then
+      say_fail "USB network drivers: $(echo "$family_leaks" | tr "\n" " ")"
+      status=1
+    fi
+
+    if [ "$status" -eq 0 ]; then
+      say_pass "all policy-listed network CONFIG_* symbols are unset"
     fi
   fi
 fi

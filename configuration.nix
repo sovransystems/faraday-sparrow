@@ -2,6 +2,7 @@
 
 let
   # Sparrow from emmanuelrosa/btc-clients-nix (pinned in flake.nix)
+  policyFile = ./policy/network-kernel-symbols.txt;
   sparrowPkg = inputs.btc-clients-nix.packages.${pkgs.system}.sparrow;
 in
 {
@@ -241,7 +242,7 @@ in
     pkgs.zbar
     pkgs.alacritty
     # Air-gap self-test — prints FARADAY: SEALED (see README "Release gate")
-    (pkgs.writeShellScriptBin "verify-airgap" (builtins.readFile ./verify-airgap))
+    (pkgs.writeShellScriptBin "verify-airgap" (builtins.readFile (pkgs.replaceVars ./verify-airgap { inherit policyFile; })))
   ];
 
   # --- Amnesic / Tails-like: no persistence, no swap ---
