@@ -130,6 +130,14 @@ in
         MAGIC_SYSRQ_SERIAL = unset;
         DEVMEM = no;
         STRICT_DEVMEM = unset;
+        IO_STRICT_DEVMEM = unset;   # nixpkgs wants yes; unavailable without STRICT_DEVMEM
+        # KEXEC=no and DEVMEM=no remove KEXEC_CORE and STRICT_DEVMEM from Kconfig,
+        # which makes nixpkgs' hard `CRASH_DUMP = yes` and `PROC_VMCORE = yes`
+        # impossible. Override them to absent, or the config build fails with
+        # "error: unused option".
+        CRASH_DUMP = unset;
+        PROC_VMCORE = unset;
+        KEXEC_JUMP = unset;
         INIT_ON_FREE_DEFAULT_ON = yes;
 
         # Camera ON — USB webcams (UVC) + laptop internal cameras

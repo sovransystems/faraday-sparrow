@@ -36,14 +36,22 @@ if ! config=$(nix build --no-link --print-out-paths \
 
 FAIL: the kernel configuration could not be produced.
 
-With ignoreConfigErrors = false, this usually means a symbol was requested that
-Kconfig cannot satisfy - most often a child of a parent that was just disabled.
-The build output above names the symbol; add it to configuration.nix as
+The build output above names the offending symbol. Two distinct cases:
 
-  SYMBOL = unset;
+  "error: unused option: X"
+      Something requested X with a value Kconfig can no longer provide, usually
+      because its parent was just disabled. Disabling KEXEC removes KEXEC_CORE,
+      which makes nixpkgs' CRASH_DUMP = yes and PROC_VMCORE = yes impossible;
+      disabling DEVMEM does the same to IO_STRICT_DEVMEM. Override each one in
+      configuration.nix so the request matches reality:
 
-and re-run. `unset` on a symbol that does not exist in this kernel version is
-harmless: it only means "must be absent".
+        X = unset;
+
+  "warning: unused option: X"
+      Harmless. The request came from nixpkgs' own defaults and is optional.
+
+A symbol that does not exist at all in this kernel version should simply be
+left out of the config - do not assert it as "unset".
 EOM
   exit 1
 fi

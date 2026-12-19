@@ -255,6 +255,10 @@ MAGIC_SYSRQ_DEFAULT_ENABLE = unset;
 MAGIC_SYSRQ_SERIAL = unset;
 DEVMEM = no;                     # no raw physical memory device
 STRICT_DEVMEM = unset;
+IO_STRICT_DEVMEM = unset;        # nixpkgs wants yes; impossible without STRICT_DEVMEM
+CRASH_DUMP = unset;              # nixpkgs wants yes; impossible without KEXEC_CORE
+PROC_VMCORE = unset;             # depends on CRASH_DUMP
+KEXEC_JUMP = unset;
 INIT_ON_FREE_DEFAULT_ON = yes;   # freed pages zeroed by default
 ```
 
