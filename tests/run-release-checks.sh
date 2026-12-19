@@ -93,8 +93,25 @@ else
 fi
 
 # --- 2. checks ------------------------------------------------------------
+# The artifact check inspects the kernel module tree and deliberately never
+# builds it: on a configuration that has not been built before, that tree is not
+# in the store even when the ISO is, and the check then reports the tree as
+# absent. Realise it here and pass the path, so 'PASS' always means 'inspected'
+# rather than 'was already lying around'.
+mod_tree=$(nix build --no-link --print-out-paths \
+  ".#nixosConfigurations.${cfg}.config.boot.kernelPackages.kernel.modules" 2>/dev/null | tail -n1 || true)
+if [ -n "$mod_tree" ]; then
+  echo "== kernel module tree: $mod_tree"
+else
+  echo "== warning: could not realise the kernel module tree for $cfg" >&2
+fi
+
 run_check "check-kernel-config" ./scripts/check-kernel-config "$cfg"
-run_check "check-kernel-artifacts" ./scripts/check-kernel-artifacts "$cfg"
+if [ -n "$mod_tree" ]; then
+  run_check "check-kernel-artifacts" ./scripts/check-kernel-artifacts "$mod_tree"
+else
+  run_check "check-kernel-artifacts" ./scripts/check-kernel-artifacts "$cfg"
+fi
 run_check "check-kernel-hardening" ./scripts/check-kernel-hardening "$cfg"
 run_check "static-checks" ./tests/static-checks.sh "$cfg"
 

@@ -4,17 +4,28 @@ set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 policy="$repo_root/policy/network-kernel-symbols.txt"
 mapping="$repo_root/policy/network-kernel-artifacts.txt"
-cfg=${1:-faraday-prod}
-attr=".#nixosConfigurations.${cfg}.config.boot.kernelPackages.kernel.modules.outPath"
-
 die() {
     printf "ERROR: %s\n" "$*" >&2
     exit 2
 }
 
+# One optional argument, disambiguated by kind: an existing directory is a
+# module tree, anything else is a nixosConfiguration name. Reading a config name
+# as a path is how this check once failed with
+# 'module output is absent or is not a directory: faraday-prod'.
+cfg=faraday-prod
+modules_tree=""
 if (( $# > 1 )); then
-    die "usage: check-kernel-artifacts [module-tree]"
+    die "usage: check-kernel-artifacts [config-name | module-tree-path]"
 fi
+if (( $# == 1 )); then
+    if [[ -d $1 ]]; then
+        modules_tree=$1
+    else
+        cfg=$1
+    fi
+fi
+attr=".#nixosConfigurations.${cfg}.config.boot.kernelPackages.kernel.modules.outPath"
 
 [[ -r "$policy" ]] || die "cannot read $policy"
 [[ -r "$mapping" ]] || die "cannot read $mapping"
@@ -71,15 +82,18 @@ for symbol in "${policy_symbols[@]}"; do
         die "policy symbol has no audited artifact classification: $symbol"
 done
 
-if (( $# == 1 )); then
-    modules_tree="$1"
-else
-    printf "Resolving kernel module output with nix eval; no build requested.\n"
+if [[ -z $modules_tree ]]; then
+    printf "Resolving kernel module output for %s with nix eval; no build requested.\n" "$cfg"
     modules_tree="$(cd "$repo_root" && nix eval --raw "$attr")"
 fi
 
 [[ -n "$modules_tree" && -d "$modules_tree" ]] ||
-    die "module output is absent or is not a directory: $modules_tree"
+    die "module output is absent or is not a directory: $modules_tree
+  This check never builds. If the configuration has not been built, realise the
+  tree first and pass it in:
+    nix build --no-link --print-out-paths \
+      .#nixosConfigurations.<config>.config.boot.kernelPackages.kernel.modules
+    ./scripts/check-kernel-artifacts /nix/store/...-linux-<ver>-modules"
 
 tmp="$(mktemp -d)"
 cleanup() {

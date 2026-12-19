@@ -188,24 +188,9 @@ has '.kernelParams | index("init_on_free=1")' \
 [ "$(jq -r '.sysctl["fs.suid_dumpable"]' <<<"$json")" = "0" ] \
   && pass "fs.suid_dumpable=0" || fail "fs.suid_dumpable is $(jq -r '.sysctl["fs.suid_dumpable"]' <<<"$json")"
 
-# --- release evidence consistency (F-M8) ----------------------------------
-# faraday-iso.sha256 is authoritative. README.md and SECURITY_AUDIT.md quote it
-# so a reader can compare against what they flashed; three copies drift
-# silently, so they are compared here rather than trusted.
-if [ -f faraday-iso.sha256 ]; then
-  iso_sha=$(grep -oE '^[0-9a-f]{64}' faraday-iso.sha256 | head -n1 || true)
-  if [ -z "$iso_sha" ]; then
-    fail "faraday-iso.sha256 has no leading 64-hex hash"
-  else
-    for f in README.md SECURITY_AUDIT.md; do
-      grep -q "$iso_sha" "$f" \
-        && pass "$f quotes the released ISO hash" \
-        || fail "$f does not quote the released ISO hash (${iso_sha:0:12}...)"
-    done
-  fi
-else
-  fail "faraday-iso.sha256 is missing"
-fi
+# The ISO hash is not cross-checked against prose any more: README.md and
+# SECURITY_AUDIT.md point at faraday-iso.sha256 instead of quoting it, precisely
+# because the hash moves with every commit and three copies cannot stay in step.
 
 echo "=========================="
 if [ "$n_fail" -eq 0 ]; then

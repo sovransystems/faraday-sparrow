@@ -140,17 +140,18 @@ The threat this addresses, and what it does not, is in
 [THREAT-MODEL.md](THREAT-MODEL.md). The short version — sign on the same machine,
 booted from the verified image, with the untrusted OS not running.
 
-Current release candidate. `faraday-iso.sha256` is authoritative — this block is
-checked against it by `tests/static-checks.sh`, so the two cannot drift apart.
+Current release candidate: the image recorded in `faraday-iso.sha256`, which is
+written by `tests/run-release-checks.sh` on a fully passing run and is the only
+authoritative copy. It is not repeated here, because the image hash moves with
+every commit to this repository — including documentation commits — and a second
+copy in prose would be wrong most of the time.
 
-```text
-nixos-minimal-25.11.20260630.b6018f8-x86_64-linux.iso
-SHA-256: 1a17d6722f0772b7786db95e0522b46366e0b79a4a256db1c02f338570ad0630
+```fish
+cat faraday-iso.sha256     # SHA-256 + ISO name + commit + evidence file
 ```
 
-Host-side evidence for this hash: `tests/results/2026-12-19-faraday-prod-1a17d6722f07.md`
-(kernel config, kernel artifacts, kernel hardening, and the static
-invariants — including the check that keeps this block honest).
+Host-side evidence for whichever hash that file names is the matching
+`tests/results/<date>-faraday-prod-<sha>.md`.
 
 The runtime gates are **not** yet run against this hash: `verify-airgap`
 (`FARADAY: SEALED`), `faraday-verify-media` (`FARADAY: MEDIA-OK`), test B (USB

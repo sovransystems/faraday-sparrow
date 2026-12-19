@@ -145,6 +145,24 @@ the class of defect rather than the instance:
 Release candidate `1a17d672…`, evidence
 `tests/results/2026-12-19-faraday-prod-1a17d6722f07.md`.
 
+### F-M13 — the image hash moves with every commit
+
+The ISO embeds paths from the flake source tree (the scripts
+`modules/*.nix` pulls in), so the flake source hash — and therefore the image
+hash — changes whenever *any* tracked file changes, documentation included.
+Committing the evidence files turned `1a17d672…` into `3a308380…` with no change
+to the system's behaviour.
+
+Operational rule until this is decoupled: **commit everything first, then run
+`tests/run-release-checks.sh` once, and flash the hash it records.** Re-running
+the harness is cheap while the kernel is cached; the cost of ignoring this is a
+stick that does not match its own evidence file.
+
+The fix is to feed those scripts through content-addressed paths
+(`builtins.toFile`) so only a real change to a script moves the image. Not done
+yet: it needs the kernel rebuild cycle to verify, and runtime validation matters
+more right now.
+
 ### F-M9 — no internal-disk isolation
 
 The image can see the laptop's own NVMe/SATA disks. Nothing mounts them
