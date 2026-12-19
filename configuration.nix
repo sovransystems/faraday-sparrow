@@ -226,19 +226,10 @@ in
     bindsym $mod+Shift+e exit
     bindsym $mod+Shift+c reload
 
+    exec --no-startup-id ${sparrowPkg}/bin/Sparrow
+
     for_window [class="Sparrow"] fullscreen enable
   '';
-  services.xserver.displayManager.sessionCommands = ''
-    xset s off -dpms
-    xset s noblank
-    ${sparrowPkg}/bin/Sparrow &
-  '';
-
-  users.users.nixos = {
-    isNormalUser = true;
-    extraGroups = lib.mkForce [ "wheel" "video" ]; # drop installer's networkmanager group
-    password = "nixos";
-  };
 
   # --- Signer tools: Sparrow + diagnostics ---
   environment.systemPackages = [
