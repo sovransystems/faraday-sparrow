@@ -33,6 +33,12 @@ Clauses 1–3 state nothing should be written. Clause 4 measures that nothing wa
 Gates run before any wallet opens. A status other than `OK` keeps Sparrow closed and
 prints the failing gate's log line.
 
+Firmware variables are persistent too. On UEFI the OS reaches them through
+`efivarfs`, which is mounted at `/sys/firmware/efi/efivars`. `faraday-close-nvram`
+unmounts it before the gates run, and the storage gate reports it if it is mounted,
+so clause 2 holds on UEFI machines and not only on legacy ones. Nothing in the image
+writes EFI variables, and nothing needs to read them once the kernel has started.
+
 `READ-ONLY` is a mount flag. A modified image mounts read-only as readily as the
 original. No gate can compare the stick with a reference, because the reference
 would live on the stick; that comparison happens on the host against
