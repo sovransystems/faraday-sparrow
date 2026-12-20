@@ -61,8 +61,8 @@ let
     ${builtins.readFile ../scripts/faraday-usb-digest}
   '';
 
-  sessionReport = pkgs.writeShellScriptBin "faraday-session-report" (
-    pkgs.replaceVars ../scripts/faraday-session-report {
+  sessionReport = pkgs.writeShellScriptBin "faraday-session-report" ''
+    ${builtins.readFile (pkgs.replaceVars ../scripts/faraday-session-report {
       pathPkgs = lib.makeBinPath (
         with pkgs;
         [
@@ -72,8 +72,8 @@ let
           util-linux
         ]
       );
-    }
-  );
+    })}
+  '';
 
   # Sparrow is launched only through this wrapper, so the session has exactly
   # one entry point and no shell.

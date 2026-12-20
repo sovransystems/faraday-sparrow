@@ -15,8 +15,8 @@
 let
   cfg = config.faraday.teardown;
 
-  teardown = pkgs.writeShellScriptBin "faraday-teardown" (
-    pkgs.replaceVars ../scripts/faraday-teardown {
+  teardown = pkgs.writeShellScriptBin "faraday-teardown" ''
+    ${builtins.readFile (pkgs.replaceVars ../scripts/faraday-teardown {
       pathPkgs = lib.makeBinPath (
         with pkgs;
         [
@@ -30,8 +30,8 @@ let
           util-linux
         ]
       );
-    }
-  );
+    })}
+  '';
 in
 {
   options.faraday.teardown = {
