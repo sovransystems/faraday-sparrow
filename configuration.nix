@@ -49,7 +49,7 @@ in
   # Kernel configuration failures are fatal. Runtime verification remains
   # mandatory before trusting the stick (README "Release gate").
   boot.kernelPackages = pkgs.linuxPackagesFor (
-    pkgs.linuxKernel.kernels.linux_6_12.override {
+    pkgs.linuxKernel.kernels.linux_6_18.override {
       ignoreConfigErrors = false;
       # Forced on every entry: common-config.nix defines AX25/HAMRADIO/WAN at
       # equal priority and the merge aborts. Our policy must win (audit F3).
@@ -128,7 +128,6 @@ in
         PM_STD_PARTITION = unset;
         HIBERNATION_COMP_LZO = unset;
         HIBERNATION_COMP_LZ4 = unset;
-        HIBERNATION_COMP_ZSTD = unset;
         KEXEC = no;
         KEXEC_FILE = unset;
         KEXEC_SIG = unset;

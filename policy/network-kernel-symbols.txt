@@ -22,7 +22,7 @@ USB_G_SERIAL
 VIRTIO_NET
 VMXNET3
 VSOCKETS
-THUNDERBOLT
+# THUNDERBOLT is not a symbol; it was folded into USB4 in Linux 5.14.
 USB4
 PPP
 SLIP
