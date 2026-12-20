@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Assemble a release for downloads.sovransystems.com from a passing run.
+# Assemble a release for GitHub from a passing run.
 #
 #   ./scripts/faraday-release                      # assemble dist/<version>/
 #   ./scripts/faraday-release --iso /path/to.iso   # when result/ is not the source
-#   ./scripts/faraday-release --upload             # assemble, then rsync
+#   ./scripts/faraday-release --upload             # assemble, then publish
 #
 # Refuses to assemble if the ISO on disk does not hash to the value recorded in
 # faraday-iso.sha256, if the evidence file is missing, or if no signing key exists.
@@ -160,30 +160,43 @@ echo
 echo "dist/$version is ready:"
 ls -1 "$out" | sed "s/^/  /"
 echo
-dest=${FARADAY_UPLOAD:-downloads.sovransystems.com:/srv/downloads/faraday}
+repo=${FARADAY_REPO:-sovransystems/faraday-sparrow}
+
 publish() {
-  case "$dest" in
-    *:*)
-      host=${dest%%:*}; path=${dest#*:}
-      if command -v rsync >/dev/null 2>&1; then
-        rsync -av --chmod=D755,F644 dist/ "$host:$path/"
-      else
-        # NixOS does not always have rsync; tar over ssh needs nothing extra.
-        tar -C dist -cf - . | ssh "$host" "mkdir -p '$path' && tar -C '$path' -xf -"
-      fi
-      ;;
-    *)
-      mkdir -p "$dest" && cp -a dist/. "$dest"/
-      ;;
-  esac
+  command -v gh >/dev/null 2>&1 || {
+    echo "  gh is not on PATH; it is what publishes a release here" >&2; return 1; }
+  gh auth status >/dev/null 2>&1 || {
+    echo "  gh is not authenticated; run gh auth login" >&2; return 1; }
+  if gh release view "$version" --repo "$repo" >/dev/null 2>&1; then
+    echo "  $repo already has a release named $version" >&2
+    echo "  assets are not replaced silently; delete that release yourself if you mean to" >&2
+    return 1
+  fi
+  target=$(git rev-parse --verify "$commit^{commit}" 2>/dev/null) || {
+    echo "  the recorded commit ($commit) is not in this clone" >&2; return 1; }
+  flags=()
+  if [ "${FARADAY_RELEASE_KIND:-candidate}" != final ]; then flags+=(--prerelease); fi
+  gh release create "$version" \
+    --repo "$repo" \
+    --title "Faraday Sparrow $version" \
+    --target "$target" \
+    --notes-file "$out/RELEASE-NOTES.md" \
+    "${flags[@]}" \
+    "$out/$isoname" \
+    "$out/SHA256SUMS" \
+    "$out/SHA256SUMS.minisig" \
+    "$out/faraday-release.pub" \
+    "$out/$(basename "$evidence")" \
+    "$out/RELEASE-NOTES.md"
 }
 
 if [ "$upload" -eq 1 ]; then
-  echo "== uploading to $dest"
-  publish || { echo "  upload failed" >&2; exit 1; }
-  echo "  published: https://downloads.sovransystems.com/faraday/$version/"
+  echo "== publishing to $repo"
+  publish || { echo "  nothing was published" >&2; exit 1; }
+  echo "  published: https://github.com/$repo/releases/tag/$version"
 else
-  echo "Upload with:"
+  echo "Publish with:"
   echo "  ./scripts/faraday-release --upload"
-  echo "  (or: tar -C dist -cf - . | ssh ${dest%%:*} \"mkdir -p ${dest#*:} && tar -C ${dest#*:} -xf -\")"
+  echo "  (creates a release at github.com/$repo holding the ISO, SHA256SUMS,"
+  echo "   the signature, the public key, the evidence file and these notes)"
 fi

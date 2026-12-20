@@ -145,11 +145,15 @@ Without a signing key it stops rather than produce an unsigned release.
 ./scripts/faraday-release --upload   # assemble, then copy to the host
 ```
 
-The upload target comes from `FARADAY_UPLOAD`, default
-`downloads.sovransystems.com:/srv/downloads/faraday`. It uses rsync when present and
-falls back to tar over ssh, because NixOS does not always install rsync. Serve the
-directory as static files; nothing on the host executes.
-
+Publishing needs `gh` on PATH and authenticated; the release is created with
+`gh release create` in `${FARADAY_REPO:-sovransystems/faraday-sparrow}`. The tag is
+the version string, which is the same string the signature's trusted comment carries,
+and it points at the commit recorded in `faraday-iso.sha256`. The upload is marked
+pre-release unless `FARADAY_RELEASE_KIND=final` is set, because a build that has not
+been through tests A and B should not present itself as finished on a download page.
+An existing release is never overwritten: the script stops instead, and deleting one
+is a deliberate act. `dist/index.html` and `dist/LATEST` are local conveniences and
+are not uploaded.
 Create the signing key once, keep the secret off the build machine, and commit the
 public half:
 
