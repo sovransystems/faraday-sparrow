@@ -43,7 +43,7 @@ faraday-session-report    # what this session wrote, and where
 
 ## Gaps
 
-- nixpkgs pinned to June 2026; NixOS prints an end-of-support notice at boot. Updating
-  requires a rebuild, re-run checks and new evidence.
+- nixpkgs pinned to NixOS 26.11 (rev 278fc098). Updating requires a rebuild, the kernel
+  and artifact checks re-run, and new evidence.
 - Installer-base messages remain at boot: `unpacking the NixOS/Nixpkgs sources`,
   `the build users group 'nixbld' has no members`. No functional effect.
