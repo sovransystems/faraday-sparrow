@@ -13,7 +13,15 @@ SESSION_USER="${FARADAY_SESSION_USER:-signer}"
 GRACE="${FARADAY_TEARDOWN_GRACE:-10}"
 
 n_fail=0
-say() { printf 'faraday-teardown: %s\n' "$*"; }
+# Teardown is the evidence for test A, and the only place that evidence can be
+# read is the console: there is no shell on this machine to fetch a journal from,
+# and by the time teardown runs the kiosk is already gone. Say it on the screen.
+say() {
+  printf 'faraday-teardown: %s\n' "$*"
+  if [ -w /dev/console ]; then
+    printf 'faraday-teardown: %s\n' "$*" >/dev/console
+  fi
+}
 session_pids() { pgrep -u "$SESSION_USER" 2>/dev/null || true; }
 
 say "begin (session user: $SESSION_USER)"
@@ -53,8 +61,16 @@ fi
 # 4. End the session and discard all RAM-backed session state.
 loginctl terminate-user "$SESSION_USER" 2>/dev/null || true
 
-home_dir=$(getent passwd "$SESSION_USER" | cut -d: -f6)
-if [ -n "${home_dir:-}" ] && [ -d "$home_dir" ]; then
+# getent is not on this image's PATH (glibc.bin does not carry it here), and the
+# old form silently skipped this whole step: an empty $home_dir meant no discard
+# at all, while the script went on to print TEARDOWN-COMPLETE. Read the passwd
+# entry with awk, and treat "cannot determine the home" as a failure rather than
+# as nothing to do.
+home_dir=$(awk -F: -v u="$SESSION_USER" '$1 == u { print $6; exit }' /etc/passwd)
+if [ -z "${home_dir:-}" ] || [ ! -d "$home_dir" ]; then
+  say "FAIL: cannot resolve session home for $SESSION_USER (got '${home_dir:-}')"
+  n_fail=$((n_fail + 1))
+else
   say "discarding contents of $home_dir"
   find "$home_dir" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + 2>/dev/null || true
 fi
