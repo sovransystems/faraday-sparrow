@@ -14,7 +14,7 @@ Verify before writing. Linux and macOS:
 
 ```bash
 sha256sum -c SHA256SUMS          # macOS: shasum -a 256 -c SHA256SUMS
-minisign -Vm SHA256SUMS -P "$(cat faraday-release.pub)"
+minisign -Vm SHA256SUMS -p faraday-release.pub
 ```
 
 Windows:
