@@ -217,7 +217,7 @@ else
 fi
 
 # The ISO hash is not cross-checked against prose any more: README.md and
-# SECURITY_AUDIT.md point at faraday-iso.sha256 instead of quoting it, precisely
+# SECURITY.md point at faraday-iso.sha256 instead of quoting it, precisely
 # because the hash moves with every commit and three copies cannot stay in step.
 
 echo "=========================="

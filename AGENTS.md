@@ -17,10 +17,10 @@ The seed lives in RAM only and is gone at power-off.
 
 ### Docs to respect
 
-- `THREAT-MODEL.md` — what the design defends and what it explicitly does not.
-- `SECURITY_AUDIT.md` — findings and remediation log; extend it when changing
+- `SECURITY.md` — what the design defends and what it explicitly does not.
+- `SECURITY.md` — findings and remediation log; extend it when changing
   security-relevant configuration.
-- `WHY-NOT.md` — positioning vs related projects.
+- `SECURITY.md` — positioning vs related projects.
 
 ### Safety rules for agents
 

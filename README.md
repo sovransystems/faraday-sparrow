@@ -136,55 +136,35 @@ This erases the destination device.
 
 ## Verification status
 
-The threat this addresses, and what it does not, is in
-[THREAT-MODEL.md](THREAT-MODEL.md). The short version — sign on the same machine,
-booted from the verified image, with the untrusted OS not running.
+The current release candidate is the image recorded in `faraday-iso.sha256`. That
+file is written by `tests/run-release-checks.sh` on a fully passing run and is the
+only authoritative copy of the hash; the matching
+`tests/results/<date>-faraday-prod-<sha>.md` is its evidence. The hash is not
+repeated here, because it changes with the image and a second copy in prose would
+go stale.
 
-Current release candidate: the image recorded in `faraday-iso.sha256`, which is
-written by `tests/run-release-checks.sh` on a fully passing run and is the only
-authoritative copy. It is not repeated here, because the image hash moves with
-every commit to this repository — including documentation commits — and a second
-copy in prose would be wrong most of the time.
+Checked on that image: the generated kernel configuration matches the written
+network policy with `ignoreConfigErrors = false`; 6,286 kernel module artifacts
+were inspected against that policy, 47 relations, with nothing prohibited found;
+the requested hardening symbols and sysctls are present; and 43 profile invariants
+hold, including the ordering that puts the boot gates before the graphical session.
 
-```fish
-cat faraday-iso.sha256     # SHA-256 + ISO name + commit + evidence file
-```
+Observed on a running system in QEMU: the boot screen reported `SEALED`,
+`READ-ONLY` and `CLEAN`, and the wallet opened afterwards.
 
-Host-side evidence for whichever hash that file names is the matching
-`tests/results/<date>-faraday-prod-<sha>.md`.
+Not yet done: any run on the target hardware, tests A (stateless reboot) and B (USB
+immutability), and payload inspection of this image — the squashfs and initrd
+inspection on record (`9ec2effd…`, 79 artifacts) was done on an older one. Until
+those exist this is a host-checked candidate, not a verified release.
 
-The runtime gates have been observed passing on a running system in QEMU:
-`air gap SEALED`, `boot USB READ-ONLY`, `storage CLEAN`, followed by the wallet
-opening. They have **not** been run on hardware, and tests A (stateless reboot)
-and B (USB immutability) have not been run at all. Until they have, this is a
-host-checked candidate, not a verified release.
+Two limits are worth stating plainly. A green boot screen says the machine is
+sealed, not that the wallet opens: an earlier build passed all three gates and
+could not start a session at all. And no gate proves the stick holds the bytes you
+built — `READ-ONLY` is a mount flag, and a tampered image mounts read-only just as
+happily. Only a digest you compare yourself speaks to the content.
 
-A green pre-flight proves the machine is sealed. It does not prove the wallet
-opens: the production image shipped for weeks with a package set that left the
-graphical session unable to run `mkdir`, so every boot sealed itself correctly
-and then failed to start anything. The wallet screen is now part of the runtime
-acceptance criteria for that reason.
-
-| Verification | Result | Where |
-|---|---|---|
-| Strict kernel configuration | Passed | `ignoreConfigErrors = false` |
-| Canonical network policy | Passed; 46 policy symbols | `check-kernel-config` |
-| Kernel artifact inspection | Passed; 6,286 module artifacts, 47 audited relations | `check-kernel-artifacts` |
-| Kernel hardening symbols | Passed; required and recommended sets | `check-kernel-hardening` |
-| Profile static invariants | Passed; 43 checks | `tests/static-checks.sh` |
-| Squashfs / initrd payload inspection | Last run on ISO `9ec2effd…` (79 artifacts) | `tests/results/archive/faraday-iso-artifact-verification.txt` |
-| Runtime gates: air gap, boot media, storage | Pass in QEMU; **not yet run on hardware** | boot screen, three lines |
-| Test B — USB immutability | **Not yet run** | `tests/usb-immutability.sh` |
-| Test A — stateless reboot | **Not yet run** | `tests/README.md` |
-
-The numbers above are the ones the current harness produces for the image named
-in `faraday-iso.sha256`; the matching `tests/results/` file is the evidence.
-
-Earlier development images passed QEMU and real-USB runs (boot, camera, air-gap
-check, session erasure). Those were different images and are not evidence for
-this one.
-
-See [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for evidence and scope.
+The threat, the claim, the evidence and its limits are all in
+[SECURITY.md](SECURITY.md).
 
 ## Production profile
 
@@ -208,10 +188,8 @@ faraday-verify-media      # expect FARADAY: MEDIA-OK
 faraday-session-report    # what this session wrote, and where
 ```
 
-`verify-airgap` remains the release gate for both profiles. See
-[docs/PRODUCTION-HARDENING.md](docs/PRODUCTION-HARDENING.md) for what is
-implemented, what is still unverified, and the claim language that follows from
-each.
+`verify-airgap` remains the release gate for both profiles. See [PRODUCTION.md](PRODUCTION.md) for what is implemented and what is still
+unverified.
 
 ## Security boundary
 
@@ -223,8 +201,10 @@ The threat model covers BadUSB, privileged local modification, build-input trust
 
 ## Documentation
 
-- [THREAT-MODEL.md](THREAT-MODEL.md) — stateless model, controls, and attacker coverage
-- [SECURITY_AUDIT.md](SECURITY_AUDIT.md) — verification evidence and engineering backlog
-- [WHY-NOT.md](WHY-NOT.md) — alternatives and design trade-offs
+- [SECURITY.md](SECURITY.md) — the threat, the claim, the evidence, its limits, and
+  the design decisions behind them
+- [PRODUCTION.md](PRODUCTION.md) — what the production profile changes and why
+- [TESTING.md](TESTING.md) — host checks, QEMU, and the bench checklist
 
-Next engineering milestones are repeatable build and QEMU scripts, exact-candidate runtime testing, a separate production profile, narrower USB permissions, and closure reduction. Verified boot is a separate long-term program.
+Four documents, because there are four questions: what is this, what does it claim,
+what does the production image do, and how do you check it.
