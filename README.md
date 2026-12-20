@@ -6,9 +6,14 @@ stick is unchanged by it.
 
 ## Get it
 
-Releases are published at `https://downloads.sovransystems.com/faraday/`. Each
-directory holds the ISO, `SHA256SUMS`, a signature over it, the evidence file from
-the run that checked it, and release notes.
+Releases are published at `https://github.com/sovransystems/faraday-sparrow/releases`.
+Each release carries the ISO, `SHA256SUMS`, a signature over it, the public key, the
+evidence file from the run that checked it, and release notes. Download them all into
+one directory; the check needs them side by side.
+
+The release is marked pre-release until the image has been through tests A and B on
+real hardware. Read the `## Status` section of the release notes before trusting it
+further than the checks listed there.
 
 Verify before writing. Linux and macOS:
 
