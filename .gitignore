@@ -2,3 +2,4 @@ result
 result-*
 *.iso
 .usb-baseline
+dist/
