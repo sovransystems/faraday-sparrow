@@ -181,6 +181,16 @@ in
   # (nixpkgs: nixos/modules/services/system/nix-daemon.nix); the store stays.
   nix.enable = lib.mkForce false;
 
+  # The image is a signer, not an installer, but installation-cd-minimal.nix pulls
+  # in profiles/installation-device.nix and with it installer/cd-dvd/channel.nix,
+  # whose default is on. That module installs nix-channel-init.service
+  # ("Initialize NixOS Channel"), which unpacks the bundled nixpkgs into root's
+  # channel using nix-env at sysinit. nix.enable is false here, so the CLI it
+  # needs is gone and the unit fails on every boot — a red FAILED line on the
+  # first screen, on a machine whose whole claim is that the screen tells the
+  # truth. No channel is needed to sign a transaction.
+  system.installer.channel.enable = false;
+
   # perl/rsync/strace are irrelevant to a signing session.
   environment.defaultPackages = lib.mkForce [ ];
 
