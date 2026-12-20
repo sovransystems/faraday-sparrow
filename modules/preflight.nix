@@ -131,14 +131,55 @@ in
             printf '  %-12s %s%-12s%s %s\n' ${lib.escapeShellArg c.label} "$good" ${lib.escapeShellArg c.ok} "$off" ${lib.escapeShellArg c.detail} >>"$report"
           else
             printf '  %-12s %s%-12s%s %s\n' ${lib.escapeShellArg c.label} "$bad" "FAILED" "$off" "${dir}/${c.name}.log" >>"$report"
-            # Show the reason, not just the verdict. A red line with no cause is
-            # what sent us hunting through a VM console for an hour.
-            reason=$(grep -m1 -E 'FAIL|ERROR|unavailable|cannot' "${dir}/${c.name}.log" 2>/dev/null \
-              | sed -e 's/^ *//' -e 's/[[:space:]]*$//' -e 's/  */ /g' | cut -c1-110)
-            printf '%s FAILED: %s\n' ${lib.escapeShellArg c.label} \
-              "''${reason:-see ${dir}/${c.name}.log}" >>"$reasons"
-            grep -m5 -E 'FAIL|ERROR|unavailable|cannot' "${dir}/${c.name}.log" 2>/dev/null \
-              | sed 's/^/                 /' >>"$report" || true
+            # Diagnose the failure with bash builtins only. This path runs
+            # when something is already wrong, so it must not depend on tools
+            # that might be the very thing missing: an earlier version piped
+            # through grep and sed, and when that produced no output the gate
+            # went red with no visible cause at all.
+            {
+              shown=0
+              while IFS= read -r line || [ -n "$line" ]; do
+                case "$line" in
+                  *FAIL* | *ERROR* | *unavailable* | *cannot* | *"not found"* | *"No such file"*)
+                    printf '                 %s\n' "$line"
+                    printf '%s FAILED: %s\n' ${lib.escapeShellArg c.label} "$line" >"${dir}/${c.name}.reason"
+                    shown=$((shown + 1))
+                    [ "$shown" -ge 5 ] && break
+                    ;;
+                esac
+              done <"${dir}/${c.name}.log"
+
+              # Nothing matched: show the tail rather than nothing. A gate that
+              # dies before printing a verdict is still a failure to explain.
+              if [ "$shown" -eq 0 ]; then
+                printf '                 no verdict line in the gate log; last lines:\n'
+                tail -n 4 "${dir}/${c.name}.log" 2>/dev/null | while IFS= read -r line; do
+                  printf '                 %s\n' "$line"
+                done
+              fi
+            } >>"$report"
+
+            # The refusal message quotes the same reason.
+            if [ -s "${dir}/${c.name}.reason" ]; then
+              cat "${dir}/${c.name}.reason" >>"$reasons"
+            else
+              printf '%s FAILED: no verdict in the gate log, see ${dir}/${c.name}.log\n' \
+                ${lib.escapeShellArg c.label} >>"$reasons"
+            fi
+            rm -f "${dir}/${c.name}.reason"
+
+            # A failing gate is exactly when someone needs the whole log, and a
+            # sealed signer has no terminal to read it in. Mirror it to the
+            # serial line so a host can capture it; the user's screen keeps the
+            # verdict plus the reason, not a transcript.
+            if [ -w /dev/ttyS0 ]; then
+              {
+                echo ""
+                echo "---- ${c.name}.log (last 40 lines) ----"
+                tail -n 40 "${dir}/${c.name}.log" 2>/dev/null
+                echo "---- end ${c.name}.log ----"
+              } >/dev/ttyS0
+            fi
             status=FAILED
           fi
         '') cfg.checks}
