@@ -4,8 +4,8 @@
 #
 # configuration: faraday-prod
 # branch: dev
-# commit: 10e59eb
-# date: 2026-12-20T00:35:45Z
+# commit: 1184109
+# date: 2026-12-20T04:30:11Z
 # size: 1.3G
-# evidence: tests/results/2026-12-20-faraday-prod-fd22f403d99d.md
-fd22f403d99d9e5cb784ad96204ade3ea1034511e2be9a2ab1c736f55fd1a988  nixos-minimal-25.11.20260630.b6018f8-x86_64-linux.iso
+# evidence: tests/results/2026-12-20-faraday-prod-23b0eadee383.md
+23b0eadee38315f706aa91362171cbdc46d86603ccbb7f6435524ba50c7e28ef  nixos-minimal-25.11.20260630.b6018f8-x86_64-linux.iso
