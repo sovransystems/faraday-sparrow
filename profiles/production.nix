@@ -238,9 +238,110 @@ in
 
       exec --no-startup-id ${sparrowSession}/bin/faraday-sparrow
 
+      # The session proves itself: once Sparrow's window maps, say so, so the
+      # watchdog can tell "still opening" from "never arrived".
+      for_window [class="(?i)sparrow"] exec --no-startup-id ${pkgs.coreutils}/bin/touch /run/faraday-session/up
       for_window [class="Sparrow"] fullscreen enable
     ''
   );
+
+  # --- 4c. The last word has to be true ------------------------------------
+  # The pre-flight says STARTING rather than READY, and this watchdog is what
+  # earns the difference: if Sparrow's window never maps, the session is not
+  # "starting", it is broken, and a black screen says nothing.
+  systemd.tmpfiles.rules = [
+    "d /run/faraday-session 0750 ${sessionUser} ${sessionUser} -"
+  ];
+
+  systemd.services.faraday-kiosk-watchdog = {
+    description = "Report a wallet screen that never appeared";
+
+    wantedBy = [ "multi-user.target" ];
+    after = [ "display-manager.service" ];
+
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+
+    script = ''
+      for _ in $(${pkgs.coreutils}/bin/seq 1 60); do
+        if [ -e /run/faraday-session/up ]; then
+          exit 0
+        fi
+        ${pkgs.coreutils}/bin/sleep 1
+      done
+
+      # No heartbeat. Before concluding anything, check whether the wallet is
+      # actually running: if the window class simply did not match, killing the
+      # session would turn a cosmetic bug into an unusable machine.
+      if ${pkgs.procps}/bin/pgrep -u ${sessionUser} -f -i sparrow >/dev/null 2>&1; then
+        if [ -w /dev/ttyS0 ]; then
+          echo "---- kiosk watchdog: sparrow is running but no window matched 'sparrow' within 60s ----" >/dev/ttyS0
+        fi
+        exit 0
+      fi
+
+      # Take the screen back from a session that never showed anything, then say
+      # why, on the console, where a user can photograph it.
+      ${pkgs.systemd}/bin/systemctl stop display-manager.service
+      ${pkgs.coreutils}/bin/sleep 1
+
+      {
+        echo "=================================================="
+        echo "  FARADAY SPARROW"
+        echo ""
+        echo "  The wallet screen never appeared."
+        echo ""
+        ${pkgs.systemd}/bin/journalctl -b -u display-manager --no-pager -n 15 2>/dev/null \
+          | ${pkgs.gnused}/bin/sed 's/^/    /'
+        echo ""
+        echo "  Power the machine off and report this screen."
+        echo "=================================================="
+      } >/dev/console
+
+      if [ -w /dev/ttyS0 ]; then
+        {
+          echo "---- kiosk watchdog: no wallet window after 60s ----"
+          ${pkgs.systemd}/bin/journalctl -b -u display-manager --no-pager -n 40 2>/dev/null
+          echo "---- end ----"
+        } >/dev/ttyS0
+      fi
+      exit 0
+    '';
+  };
+
+  # --- 4b. A wallet screen that fails must say why -------------------------
+  # The pre-flight can be all green and the session still never appear: the gates
+  # check the machine, not the kiosk. A respawn loop under a single "[FAILED]"
+  # line is the worst possible reporting for a device whose whole promise is that
+  # its screen tells you the truth.
+  systemd.services.faraday-display-failure = {
+    description = "Report why the wallet screen did not start";
+
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = pkgs.writeShellScript "faraday-display-failure" ''
+        report() {
+          echo "=================================================="
+          echo "  FARADAY SPARROW"
+          echo ""
+          echo "  The wallet screen did not start."
+          echo ""
+          ${pkgs.systemd}/bin/journalctl -b -u display-manager --no-pager -n 20 2>/dev/null \
+            | ${pkgs.gnused}/bin/sed 's/^/    /'
+          echo ""
+          echo "  Power the machine off and report this screen."
+          echo "=================================================="
+        }
+        report >/dev/console
+        [ -w /dev/ttyS0 ] && report >/dev/ttyS0
+        exit 0
+      '';
+    };
+  };
+
+  systemd.services.display-manager.onFailure = [ "faraday-display-failure.service" ];
 
   # --- 5. Additional hardening -------------------------------------------
   # Only differences from ./configuration.nix: sysctl keys may be defined once,
