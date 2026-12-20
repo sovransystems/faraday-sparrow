@@ -82,7 +82,7 @@ let
     export XDG_CONFIG_HOME="$HOME/.config"
     export XDG_CACHE_HOME="$HOME/.cache"
     export XDG_DATA_HOME="$HOME/.local/share"
-    mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
+    ${pkgs.coreutils}/bin/mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
 
     # Fail closed. A gate that failed at boot means this machine is not the
     # device the user thinks it is, so Sparrow does not open and the reason is
@@ -180,15 +180,36 @@ in
   # the camera path may depend on, and camera operation cannot be verified
   # without the target hardware. Remove them only after test A on hardware
   # shows QR scanning still works without them.
-  environment.systemPackages = lib.mkForce [
-    sparrowPkg
-    pkgs.v4l-utils
-    pkgs.zbar
-    sessionReport
-    verifyAirgap
-    verifyVolatile
-    usbDigest
-  ];
+  #
+  # mkForce here replaces NixOS's whole default set, and that default is
+  # `corePackages ++ defaultPackages`. corePackages is what puts mkdir, find,
+  # grep, sed, gzip, procps, util-linux and getent on the PATH the graphical
+  # session inherits. Replacing it with the wallet packages alone left the
+  # session unable to run `mkdir`: lightdm's session died before i3 started,
+  # lightdm never signalled ready, systemd timed it out at 30s and restarted it
+  # forever. The kiosk could never have started as written.
+  environment.systemPackages = lib.mkForce (
+    config.environment.corePackages
+    ++ (with pkgs; [
+      sparrowPkg
+      v4l-utils
+      zbar
+      sessionReport
+      verifyAirgap
+      verifyVolatile
+      usbDigest
+
+      # Called by name from the X session scripts, not part of corePackages.
+      systemd # systemctl
+      dbus # dbus-update-activation-environment
+      fontconfig
+    ])
+  );
+
+  # With the package set trimmed, make sure fontconfig's config is still
+  # generated: the session tools read it and fail with a confusing
+  # 'Cannot load default config file' otherwise.
+  fonts.fontconfig.enable = lib.mkForce true;
 
   # --- 2. Session user, no console access ---------------------------------
   users.groups.${sessionUser} = { };
