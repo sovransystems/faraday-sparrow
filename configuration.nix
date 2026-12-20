@@ -5,18 +5,6 @@ let
   policyFile = ./policy/network-kernel-symbols.txt;
   sparrowPkg = inputs.btc-clients-nix.packages.${pkgs.system}.sparrow;
 
-  # Sparrow shows its first-run dialog only when the config carries no mode, and
-  # answers "which mode" with it. This image has no network to configure, so the
-  # answer is fixed and the question does not need asking. --dir pins the home
-  # directory, which also removes any dependence on which XDG directories exist.
-  sparrowKiosk = pkgs.writeShellScriptBin "sparrow-kiosk" ''
-    home="$HOME/.sparrow"
-    install -d -m 700 "$home"
-    if [ ! -s "$home/config" ]; then
-      ( umask 077; printf '%s\n' '{"mode":"OFFLINE"}' >"$home/config" )
-    fi
-    exec ${sparrowPkg}/bin/sparrow --dir "$home"
-  '';
 in
 {
   imports = [
@@ -298,7 +286,7 @@ in
     bindsym $mod+Shift+e exit
     bindsym $mod+Shift+c reload
 
-    exec --no-startup-id ${sparrowKiosk}/bin/sparrow-kiosk
+    exec --no-startup-id ${sparrowPkg}/bin/sparrow
 
     for_window [class="Sparrow"] fullscreen enable
   '';

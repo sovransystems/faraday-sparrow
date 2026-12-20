@@ -100,7 +100,20 @@ let
       exec ${pkgs.coreutils}/bin/sleep infinity
     fi
 
-    exec ${sparrowPkg}/bin/sparrow "$@"
+    # Sparrow shows its first-run dialog only when the config carries no mode,
+    # and that dialog's one question is which mode to use. This machine has no
+    # network to configure, so the answer is fixed: offline. Seeding it means
+    # the wallet view is the first screen, which is the only screen here that
+    # does any work.
+    ${pkgs.coreutils}/bin/install -d -m 700 "$HOME/.sparrow"
+    if [ ! -s "$HOME/.sparrow/config" ]; then
+      ( umask 077; printf '%s\n' '{"mode":"OFFLINE"}' >"$HOME/.sparrow/config" )
+    fi
+
+    # --dir pins the application home, which takes precedence over XDG
+    # resolution entirely, so the config path does not depend on which
+    # directories happen to exist: it is always $HOME/.sparrow/config.
+    exec ${sparrowPkg}/bin/sparrow --dir "$HOME/.sparrow" "$@"
   '';
 in
 {
