@@ -22,9 +22,11 @@ ISO name, commit, date and the matching `tests/results/` evidence file. The valu
 is not copied here, because the image hash changes with every commit to this
 repository and a prose duplicate would be stale most of the time.
 
-Runtime gates (`verify-airgap`, `faraday-verify-media`,
-`faraday-verify-volatile`, tests A and B) are still open for this image. This
-section records a host-checked candidate, not a verified release.
+The three boot gates (`verify-airgap`, `faraday-verify-media`,
+`faraday-verify-volatile`) have been observed passing on a running system in
+QEMU on this candidate build. Tests A and B are still open, and nothing has been
+run on hardware. This section records a host-checked candidate, not a verified
+release.
 
 ## Verification evidence
 
@@ -40,6 +42,7 @@ section records a host-checked candidate, not a verified release.
 | EFI payload | Inspected | No Linux kernel-module payload |
 | Artifact negative control | Pass | Synthetic `ppp_generic.ko.xz` returned status `1` |
 | Runtime negative control | Pass | Networked host returned `FARADAY: BREACHED` and status `1` |
+| Profile static invariants | Pass | 43 checks in `tests/static-checks.sh` |
 
 No mapped prohibited module artifact was found in the squashfs or initrd payload
 of ISO `9ec2effd…` (`tests/results/archive/faraday-iso-artifact-verification.txt`).
@@ -47,6 +50,25 @@ That inspection has not been repeated for the image named in `faraday-iso.sha256
 because the harness inspects the kernel module tree, not the image payloads.
 
 Parent-only and legacy policy symbols rely on the configuration check. Artifact mappings must be reviewed when the kernel changes. Checking a module tree does not prevent later privileged introduction of replacement modules.
+
+## What host-side checks cannot see
+
+Every check above passed on an image whose graphical session could not start.
+`environment.systemPackages = lib.mkForce [...]` had replaced NixOS's core package
+set, so the session inherited a PATH without `mkdir`, `systemctl` or
+`dbus-update-activation-environment`; lightdm's session died before i3 ran, and
+lightdm was restarted until systemd timed it out. Two of the three boot gates were
+also inert: their wrappers were built with `writeShellScriptBin "x" (storePath)`,
+which produces a one-line script that execs a non-executable file. They exited 127
+for their entire existence and reported `FAILED` without a reason.
+
+None of this is visible to a configuration, artifact or static evaluation, because
+none of it starts a process. The lesson belongs in the release process rather than
+in a footnote: a passing pre-flight is evidence about the kernel and the media, and
+nothing at all about whether the product runs. Releases therefore need a runtime
+step that opens the wallet, and failures need to say why on the screen — which is
+what the pre-flight report, the display-manager report and the kiosk watchdog now
+do.
 
 ## Stateless-session evidence and limits
 
@@ -60,16 +82,28 @@ A SeedQR restores seed material. Multisig and other complex wallets can also req
 
 ## Runtime evidence
 
-Earlier development images achieved the following results:
+Observed on a running system, in QEMU, on rebuilds of this candidate profile.
+The exact hash and its evidence file are in `faraday-iso.sha256`; the image
+measured is the one that file names, not an earlier one from this work.
 
-- Sparrow started automatically in QEMU.
-- An emulated e1000 NIC did not produce a guest network interface.
-- `ip link` showed only `lo`.
-- `verify-airgap` reported `FARADAY: SEALED` and returned `0`.
-- Real-USB boot and camera operation succeeded on the tested hardware.
-- The hardware air-gap check and project session-erasure test passed.
+| Observation | Result |
+|---|---|
+| Pre-flight air gap | `SEALED` — no network drivers, radios or daemons in the running kernel |
+| Pre-flight boot media | `READ-ONLY` — medium mounted read-only, no writable overlay |
+| Pre-flight storage | `CLEAN` — no other disk, no swap, no hibernate target |
+| Media gate detail | `FARADAY: MEDIA-OK` (10 pass, 2 warn) once the gate was executable |
+| Wallet screen | Sparrow opened fullscreen through the kiosk session |
+| Session teardown | **Not yet observed** |
+| Test A — stateless reboot | **Not yet run on hardware** |
+| Test B — USB immutability | **Not yet run** |
+| Camera, SeedQR import, QR signing | **Not yet run on intended hardware** |
 
-The exact candidate above has completed artifact inspection. Repeating QEMU and hardware tests against this exact hash is the remaining runtime release gate.
+Earlier development images also showed that an emulated e1000 NIC produced no guest
+interface and that `ip link` listed only `lo`. Those were different images and are
+not evidence for this one.
+
+Because the gates only became executable during this work, none of the earlier
+"passing" runs constitute runtime evidence for anything.
 
 ## Remediation summary
 
@@ -87,6 +121,8 @@ The exact candidate above has completed artifact inspection. Repeating QEMU and 
 | F12 — unnecessary closure contents | Partially addressed |
 | F13 — maintenance of aging inputs | Ongoing release process |
 | F8 — no verified boot | Open, accepted residual |
+| F15 — boot gates that could not execute | Fixed; wrappers interpolate script text with `builtins.readFile`, and `static-checks` rejects the anti-pattern |
+| F16 — production package set replaced the core set, so the kiosk could not start | Fixed; `corePackages` retained, session tools named explicitly, and the failure is now reported on screen |
 
 ## Engineering backlog
 
@@ -121,5 +157,7 @@ A production release should record:
 3. ISO hash and direct inspection of shipped module payloads.
 4. QEMU results tied to that exact ISO hash.
 5. Camera, SeedQR import, QR signing, air-gap, and independent-session tests on intended hardware.
-6. Production-profile configuration and remaining untested areas.
-7. Documentation that matches the tested image.
+6. Proof that the wallet screen actually opens on the tested image: a passing
+   pre-flight is not sufficient evidence that the product works.
+7. Production-profile configuration and remaining untested areas.
+8. Documentation that matches the tested image.
