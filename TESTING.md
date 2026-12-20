@@ -134,7 +134,10 @@ publish a mismatch: if the ISO on disk does not hash to the value in
 nothing is produced.
 
 It writes `dist/<date>-<sha12>/` holding the ISO, `SHA256SUMS`, `SHA256SUMS.minisig`,
-the evidence file and `RELEASE-NOTES.md`, plus `dist/index.html` and `dist/LATEST`.
+`faraday-release.pub` (the key to verify the signature with),
+the evidence file and `RELEASE-NOTES.md`, plus `dist/index.html`, `dist/LATEST` and a
+copy of the public key at the root. Nothing is uploaded until the signature verifies
+against `keys/release.pub`.
 Without a signing key it stops rather than produce an unsigned release.
 
 ```bash

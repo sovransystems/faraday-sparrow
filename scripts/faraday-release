@@ -116,6 +116,21 @@ else
   exit 1
 fi
 
+
+# The public key travels with the artifacts: every document tells the reader to
+# verify against faraday-release.pub, so it has to be in the directory they
+# downloaded, as well as at the root for the LATEST path.
+cp "$pub" "$out/faraday-release.pub"
+cp "$pub" "dist/faraday-release.pub"
+
+# Prove the signing key and the committed public key are a pair. A mismatch is
+# otherwise invisible here and fails only in a stranger's terminal.
+if ! ( cd "$out" && ${MINISIGN:-minisign} -Vm SHA256SUMS -P "$(cat faraday-release.pub)" >/dev/null 2>&1 ); then
+  echo "  the signature does not verify against $pub" >&2
+  echo "  the signing key and the committed public key are not a pair; not publishing" >&2
+  exit 1
+fi
+echo "  signature verifies against $pub (faraday-release.pub in the release)"
 echo "$version" >dist/LATEST
 
 {
