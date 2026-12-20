@@ -194,7 +194,7 @@ in
   services.gnome.gnome-keyring.enable = false;
 
   # Logs in RAM only
-  services.journald.extraConfig = "Storage=volatile";
+  services.journald.settings.Journal.Storage = "volatile";
 
   # --- No networking at all ---
   networking.wireless.enable = false;

@@ -73,12 +73,12 @@ in
       [ "noresume" ] ++ lib.optionals cfg.initOnFree [ "init_on_free=1" ]
     );
 
-    systemd.sleep.extraConfig = ''
-      AllowSuspend=no
-      AllowHibernation=no
-      AllowSuspendThenHibernate=no
-      AllowHybridSleep=no
-    '';
+    systemd.sleep.settings.Sleep = {
+      AllowSuspend = "no";
+      AllowHibernation = "no";
+      AllowSuspendThenHibernate = "no";
+      AllowHybridSleep = "no";
+    };
 
     # Closing the lid must not pause a session with the seed in RAM.
     services.logind.settings.Login = {
@@ -147,11 +147,11 @@ in
     ];
 
     # --- Logs stay in RAM, and stay small -----------------------------------
-    services.journald.extraConfig = ''
-      Storage=volatile
-      RuntimeMaxUse=32M
-      RuntimeKeepFree=16M
-      MaxRetentionSec=1h
-    '';
+    services.journald.settings.Journal = {
+      Storage = "volatile";
+      RuntimeMaxUse = "32M";
+      RuntimeKeepFree = "16M";
+      MaxRetentionSec = "1h";
+    };
   };
 }

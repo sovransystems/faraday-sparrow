@@ -378,10 +378,10 @@ in
 
   # Journald is volatile (see modules/volatile-state.nix); nothing is written
   # to disk by the system.
-  services.journald.extraConfig = ''
-    ForwardToSyslog=no
-    ForwardToKMsg=no
-  '';
+  services.journald.settings.Journal = {
+    ForwardToSyslog = "no";
+    ForwardToKMsg = "no";
+  };
 
   system.stateVersion = lib.mkDefault "25.11";
 }
