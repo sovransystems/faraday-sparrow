@@ -21,18 +21,20 @@
   # `inputs` undefined and the flake would not evaluate (audit F1, fourth bug).
   outputs = { self, nixpkgs, btc-clients-nix, ... }@inputs: {
     nixosConfigurations.faraday = nixpkgs.lib.nixosSystem {
-      nixpkgs.hostPlatform = "x86_64-linux";
       specialArgs = { inherit inputs; };
-      modules = [ ./configuration.nix ];
+      modules = [
+        { nixpkgs.hostPlatform = "x86_64-linux"; }
+        ./configuration.nix
+      ];
     };
 
     # Production profile: same kernel policy and release gate, no terminal, no
     # sudo, no package manager, RAM-only session state, read-only boot media and
     # an explicit teardown. See PRODUCTION.md.
     nixosConfigurations.faraday-prod = nixpkgs.lib.nixosSystem {
-      nixpkgs.hostPlatform = "x86_64-linux";
       specialArgs = { inherit inputs; };
       modules = [
+        { nixpkgs.hostPlatform = "x86_64-linux"; }
         ./configuration.nix
         ./profiles/production.nix
       ];
