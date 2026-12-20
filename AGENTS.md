@@ -38,3 +38,8 @@ The seed lives in RAM only and is gone at power-off.
 
 The repository is Apache-2.0; the text is in `LICENSE`. Do not add code under an
 incompatible licence, and do not edit `LICENSE`.
+
+### Version bumps
+
+`scripts/faraday-maintain` reports what is due; `--start` runs the gates for it.
+Use `scripts/faraday-update` directly to move one input.

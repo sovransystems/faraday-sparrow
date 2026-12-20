@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Move a pinned input forward and run the gates that catch a broken bump before it
+# costs a kernel compile.
+#
+#   ./scripts/faraday-update                    # nixpkgs to the nixos-26.11 head
+#   ./scripts/faraday-update nixos-26.05        # or another channel
+#   ./scripts/faraday-update --sparrow          # btc-clients-nix to upstream HEAD
+#
+# Gates, in order: lock, configuration evaluation, kernel symbol audit, policy
+# check. Any failure restores flake.nix and flake.lock and stops. Commits only
+# when all four pass. Never builds, never pushes.
+set -uo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
+cfg=${FARADAY_CONFIG:-faraday-prod}
+sparrow=0
+channel=""
+for arg in "$@"; do
+  case "$arg" in
+    --sparrow) sparrow=1 ;;
+    -*) echo "unknown option: $arg" >&2; exit 2 ;;
+    *) channel=$arg ;;
+  esac
+done
+channel=${channel:-nixos-26.11}
+
+[ -d .git ] || { echo "not a git repository" >&2; exit 2; }
+[ -z "$(git status --porcelain)" ] || { echo "working tree is not clean; commit first" >&2; git status --short; exit 2; }
+
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+backup="/tmp/faraday-update-$stamp"
+mkdir -p "$backup"
+cp flake.nix flake.lock "$backup/"
+restore() {
+  cp "$backup/flake.nix" "$backup/flake.lock" .
+  echo "  restored flake.nix and flake.lock from $backup" >&2
+}
+
+short_of() { echo "$1" | cut -c1-8; }
+
+if [ "$sparrow" -eq 1 ]; then
+  echo "== resolving btc-clients-nix upstream"
+  new=$(git ls-remote https://github.com/emmanuelrosa/btc-clients-nix HEAD 2>/dev/null | cut -f1)
+  [ ${#new} -eq 40 ] || { echo "  could not reach the upstream repository" >&2; exit 2; }
+  old=$(sed -n "s|.*btc-clients-nix/\([0-9a-f]\{40\}\).*|\1|p" flake.nix | head -1)
+  [ -n "$old" ] || { echo "  no btc-clients-nix pin in flake.nix" >&2; exit 2; }
+  if [ "$old" = "$new" ]; then
+    echo "  already at $(short_of "$new")"
+  else
+    echo "  $(short_of "$old") -> $(short_of "$new")"
+    sed -i "s|$old|$new|g" flake.nix
+  fi
+else
+  echo "== resolving $channel"
+  redir=$(curl -sS -o /dev/null -w "%{redirect_url}" -I "https://channels.nixos.org/$channel")
+  [ -n "$redir" ] || { echo "  no such channel: $channel" >&2; exit 2; }
+  new=$(curl -sS "${redir}/git-revision" | tr -d "[:space:]")
+  [ ${#new} -eq 40 ] || { echo "  unexpected revision: $new" >&2; exit 2; }
+  old=$(sed -n "s|.*github:NixOS/nixpkgs/\([0-9a-f]\{40\}\).*|\1|p" flake.nix | head -1)
+  [ -n "$old" ] || { echo "  no nixpkgs pin in flake.nix" >&2; exit 2; }
+  if [ "$old" = "$new" ]; then
+    echo "  already at $(short_of "$new")"
+  else
+    echo "  $(short_of "$old") -> $(short_of "$new")"
+    sed -i "s|$old|$new|g" flake.nix
+    label=$(echo "$(basename "$redir")" | cut -d. -f1-2 | sed 's/^nixos-//')
+    sed -i "s|release-[0-9]\+\.[0-9]\+|release-$label|" flake.nix
+  fi
+fi
+
+echo "== gate 1: lock"
+if ! nix flake lock >"$backup/lock.log" 2>&1; then
+  echo "  nix flake lock failed:" >&2; tail -12 "$backup/lock.log" >&2; restore; exit 1
+fi
+grep -q "$new" flake.lock || { echo "  lock does not contain $(short_of "$new")" >&2; restore; exit 1; }
+echo "  flake.lock -> $(short_of "$new")"
+
+echo "== gate 2: configuration evaluates"
+if ! nix eval --raw ".#nixosConfigurations.$cfg.config.system.build.toplevel.drvPath" \
+     >"$backup/eval.out" 2>"$backup/eval.err"; then
+  echo "  the configuration no longer evaluates. Usually a renamed option:" >&2
+  grep -E "no longer has any effect|^error:" -A2 "$backup/eval.err" | head -18 >&2
+  restore
+  exit 1
+fi
+echo "  .#nixosConfigurations.$cfg evaluates"
+
+echo "== gate 3: kernel symbols exist"
+if ! ./scripts/audit-kernel-symbols "$cfg" >"$backup/audit.log" 2>&1; then
+  grep -E "MISSING|FAIL" "$backup/audit.log" >&2
+  restore
+  exit 1
+fi
+grep -E "  dead |PASS" "$backup/audit.log" | tail -4 | sed "s/^/  /"
+
+echo "== gate 4: generated kernel config satisfies the policy"
+if ! ./scripts/check-kernel-config "$cfg" >"$backup/policy.log" 2>&1; then
+  tail -12 "$backup/policy.log" >&2
+  restore
+  exit 1
+fi
+tail -1 "$backup/policy.log" | sed "s/^/  /"
+
+git add flake.nix flake.lock
+if [ "$sparrow" -eq 1 ]; then
+  git commit -qm "sparrow: follow btc-clients-nix to $(short_of "$new")"
+else
+  git commit -qm "flake: pin nixpkgs to $(short_of "$new") ($channel)"
+fi
+echo
+echo "committed: $(git log --oneline -1)"
+echo
+echo "Not proven yet: that the image runs. Next:"
+echo "  ./tests/run-release-checks.sh $cfg"
+echo "  ./tests/qemu-run.sh"

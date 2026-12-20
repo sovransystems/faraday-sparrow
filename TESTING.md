@@ -101,6 +101,31 @@ every partition means firmware wrote the GPT, so re-take the baseline.
 
 Power off before unplugging, then boot the regular OS.
 
+## Updating
+
+Three scripts carry a version bump that would otherwise spread over an evening.
+
+`scripts/faraday-maintain` is the entry point. It reports what is due across the
+four clocks — the NixOS pin, the kernel series, the Sparrow input, the image — and
+exits 10 when something has moved. With `--start` it begins the first input that is
+behind, and stops there.
+
+`scripts/faraday-update` moves one input and runs three gates in order: the lock,
+configuration evaluation, and the kernel symbol audit, then the policy check. A
+failure restores `flake.nix` and `flake.lock` and stops. It commits only when all
+four pass, and it never builds.
+
+Three things break on a NixOS bump, in that order: renamed options, which fail
+evaluation; renamed kernel symbols, which fail the config build; and behaviour that
+only shows at runtime. The first two are caught before a kernel is compiled. The
+third is what the bench is for.
+
+`scripts/audit-kernel-symbols` checks every symbol in the kernel block and in
+`policy/network-kernel-symbols.txt` against the pinned kernel's Kconfig, reading the
+source from the Nix store. A symbol that no longer exists is reported as dead when
+it was `unset` — harmless, remove it — and as a failure when it was `no`, `yes` or
+`module`, because the build will reject it.
+
 ## Evidence rules
 
 - write nothing to the stick, a disk or a network share; any write invalidates test B

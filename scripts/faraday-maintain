@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# What is due on this repository, and optionally take the first step.
+#
+#   ./scripts/faraday-maintain            # report only
+#   ./scripts/faraday-maintain --start    # report, then begin whatever is due
+#
+# Four clocks: the NixOS pin, the kernel series, the Sparrow input, and the image
+# itself. Report only never touches the tree. --start runs the gates for the
+# first input that has moved and stops there; it never builds.
+#
+# Exit: 0 nothing due, 10 something is due, 1 a check or an update failed.
+set -uo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
+start=0
+[ "${1:-}" = "--start" ] && start=1
+cfg=${FARADAY_CONFIG:-faraday-prod}
+
+due_nixpkgs=0
+due_sparrow=0
+due_image=0
+problems=0
+
+say() { printf "%s\n" "$*"; }
+ok()  { printf "  ok       %s\n" "$*"; }
+bad() { printf "  DUE      %s\n" "$*"; }
+
+# ---------------------------------------------------------------- nixpkgs pin
+say "== nixpkgs pin"
+pin=$(sed -n "s|.*github:NixOS/nixpkgs/\([0-9a-f]\{40\}\).*|\1|p" flake.nix | head -1)
+label=$(sed -n "s|.*release-\([0-9]\+\.[0-9]\+\).*|\1|p" flake.nix | head -1)
+[ -n "$pin" ] || { say "  cannot read the pin from flake.nix"; problems=1; }
+[ -n "$label" ] || label=26.11
+if [ -n "$pin" ]; then
+  channel="nixos-$label"
+  redir=$(curl -sS -o /dev/null -w "%{redirect_url}" -I "https://channels.nixos.org/$channel" 2>/dev/null)
+  head=$(curl -sS "${redir}/git-revision" 2>/dev/null | tr -d "[:space:]")
+  if [ ${#head} -ne 40 ]; then
+    say "  cannot reach channels.nixos.org"
+    problems=1
+  elif [ "$pin" = "$head" ]; then
+    ok "at the $channel head ($(echo "$pin" | cut -c1-8))"
+  else
+    bad "$channel has moved: $(echo "$pin" | cut -c1-8) -> $(echo "$head" | cut -c1-8)"
+    due_nixpkgs=1
+  fi
+fi
+
+# --------------------------------------------------------------- kernel series
+say "== kernel series"
+series=$(sed -n "s|.*kernels\.linux_\([0-9_]\+\)\.override.*|\1|p" configuration.nix | head -1)
+if [ -z "$series" ]; then
+  say "  no explicit kernel series in configuration.nix"
+else
+  dotted=${series//_/.}
+  banner=$(curl -sS https://www.kernel.org/finger_banner 2>/dev/null)
+  line=$(printf "%s\n" "$banner" | grep -i "longterm $dotted version")
+  if [ -z "$line" ]; then
+    bad "$dotted is not a longterm series on kernel.org; check whether it is still supported"
+    problems=1
+  else
+    latest=$(printf "%s\n" "$line" | awk '{print $NF}')
+    case "$line" in
+      *EOL*) bad "$dotted is end-of-life upstream (last $latest); plan a series move"; problems=1 ;;
+      *) ok "$dotted longterm, latest $latest" ;;
+    esac
+  fi
+  if [ -n "$pin" ]; then
+    if curl -sS "https://raw.githubusercontent.com/NixOS/nixpkgs/$pin/pkgs/top-level/linux-kernels.nix" 2>/dev/null \
+       | grep -qE "^[[:space:]]*linux_${series} = throw"; then
+      bad "nixpkgs at this pin no longer ships linux_$series"
+      problems=1
+    fi
+  fi
+fi
+
+# -------------------------------------------------------------- sparrow input
+say "== sparrow input"
+btc=$(sed -n "s|.*btc-clients-nix/\([0-9a-f]\{40\}\).*|\1|p" flake.nix | head -1)
+if [ -z "$btc" ]; then
+  say "  cannot read the btc-clients-nix pin"
+  problems=1
+else
+  up=$(git ls-remote https://github.com/emmanuelrosa/btc-clients-nix HEAD 2>/dev/null | cut -f1)
+  if [ ${#up} -ne 40 ]; then
+    say "  cannot reach the upstream repository"
+  elif [ "$btc" = "$up" ]; then
+    ok "at upstream HEAD ($(echo "$btc" | cut -c1-8))"
+  else
+    bad "upstream has moved: $(echo "$btc" | cut -c1-8) -> $(echo "$up" | cut -c1-8)"
+    due_sparrow=1
+  fi
+fi
+
+# ---------------------------------------------------------------------- image
+say "== release image"
+if [ ! -f faraday-iso.sha256 ]; then
+  bad "no faraday-iso.sha256"
+  due_image=1
+else
+  iso=$(grep -oE '^[0-9a-f]{64}' faraday-iso.sha256 | head -1)
+  rec=$(sed -n 's/^# commit: //p' faraday-iso.sha256)
+  ev=$(sed -n 's/^# evidence: //p' faraday-iso.sha256)
+  if [ -n "$ev" ] && [ -f "$ev" ]; then
+    if grep -q "$iso" "$ev"; then
+      ok "evidence file matches the recorded hash ($(echo "$iso" | cut -c1-12))"
+    else
+      bad "$ev does not contain the recorded hash"
+      due_image=1
+    fi
+  else
+    bad "evidence file missing: ${ev:-not recorded}"
+    due_image=1
+  fi
+  if [ -z "$rec" ]; then
+    say "  no commit recorded with the image"
+  elif ! git cat-file -e "$rec^{commit}" 2>/dev/null; then
+    bad "commit $rec is not in this repository any more"
+    due_image=1
+  elif git merge-base --is-ancestor "$rec" HEAD 2>/dev/null; then
+    n=$(git rev-list --count "$rec..HEAD")
+    if [ "$n" -eq 0 ]; then
+      ok "image was built from the current commit"
+    else
+      bad "$n commit(s) since the image was built; rebuild for a release"
+      due_image=1
+    fi
+  else
+    bad "commit $rec is not an ancestor of HEAD (history rewritten?); the image predates it"
+    due_image=1
+  fi
+fi
+
+# -------------------------------------------------------------------- branches
+say "== branches"
+if git rev-parse --verify -q origin/dev >/dev/null; then
+  devl=$(git rev-parse HEAD)
+  mainl=$(git rev-parse origin/main 2>/dev/null || echo "")
+  if [ -n "$mainl" ] && [ "$devl" != "$mainl" ]; then
+    say "  dev and main differ; fast-forward main after pushing"
+  else
+    ok "dev and main agree"
+  fi
+fi
+
+# ---------------------------------------------------------------------- next
+say ""
+if [ "$due_nixpkgs" -eq 0 ] && [ "$due_sparrow" -eq 0 ] && [ "$due_image" -eq 0 ] && [ "$problems" -eq 0 ]; then
+  say "Nothing is due."
+  exit 0
+fi
+
+if [ "$due_nixpkgs" -eq 1 ]; then
+  say "nixpkgs is behind $channel."
+  if [ "$start" -eq 1 ]; then
+    say "starting: ./scripts/faraday-update $channel"
+    exec ./scripts/faraday-update "$channel"
+  fi
+  say "  ./scripts/faraday-update $channel"
+elif [ "$due_sparrow" -eq 1 ]; then
+  say "Sparrow input is behind upstream."
+  if [ "$start" -eq 1 ]; then
+    say "starting: ./scripts/faraday-update --sparrow"
+    exec ./scripts/faraday-update --sparrow
+  fi
+  say "  ./scripts/faraday-update --sparrow"
+fi
+
+if [ "$due_image" -eq 1 ]; then
+  say "The image does not match the tree. After the pins are settled:"
+  say "  ./tests/run-release-checks.sh $cfg"
+  say "  ./tests/qemu-run.sh"
+fi
+if [ "$problems" -eq 1 ]; then
+  say "One or more checks could not be completed; see above."
+fi
+
+[ "$start" -eq 1 ] && exit 0
+exit 10
