@@ -158,18 +158,24 @@ The runtime gates are **not** yet run against this hash: `verify-airgap`
 immutability) and test A (stateless reboot). Until they are, this is a
 host-checked candidate, not a verified release.
 
-| Verification | Result |
-|---|---|
-| Strict kernel configuration | Passed |
-| Canonical network policy | Passed |
-| Candidate squashfs artifact inspection | Passed; 79 modules inspected |
-| Candidate initrd artifact inspection | Passed; 79 modules inspected |
-| Checker failure-path testing | Passed |
-| QEMU development-image test | Passed |
-| Real-USB development-image test | Passed |
-| Exact-candidate QEMU and hardware run | Next release step |
+| Verification | Result | Where |
+|---|---|---|
+| Strict kernel configuration | Passed | `ignoreConfigErrors = false` |
+| Canonical network policy | Passed; 46 policy symbols | `check-kernel-config` |
+| Kernel artifact inspection | Passed; 6,286 module artifacts, 47 audited relations | `check-kernel-artifacts` |
+| Kernel hardening symbols | Passed; required and recommended sets | `check-kernel-hardening` |
+| Profile static invariants | Passed; 42 checks | `tests/static-checks.sh` |
+| Squashfs / initrd payload inspection | Last run on ISO `9ec2effd…` (79 artifacts) | `tests/results/archive/faraday-iso-artifact-verification.txt` |
+| Runtime gates: air gap, boot media, storage | **Not yet run on hardware** | boot screen, three lines |
+| Test B — USB immutability | **Not yet run** | `tests/usb-immutability.sh` |
+| Test A — stateless reboot | **Not yet run** | `tests/README.md` |
 
-Earlier QEMU testing confirmed Sparrow autostart, only `lo`, and `FARADAY: SEALED` with status `0`. Real-USB testing covered boot, camera operation, the air-gap check, and the project session-erasure test.
+The numbers above are the ones the current harness produces for the image named
+in `faraday-iso.sha256`; the matching `tests/results/` file is the evidence.
+
+Earlier development images passed QEMU and real-USB runs (boot, camera, air-gap
+check, session erasure). Those were different images and are not evidence for
+this one.
 
 See [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for evidence and scope.
 

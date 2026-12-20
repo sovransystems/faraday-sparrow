@@ -34,14 +34,17 @@ section records a host-checked candidate, not a verified release.
 | Canonical network policy | Pass | 46 policy symbols |
 | Artifact classification | Complete | Every current policy symbol classified |
 | Audited artifact relations | Checked | 47 direct or shared relations |
-| Evaluated full module output | Pass | 6,283 artifacts inspected |
-| Candidate squashfs payload | Pass | 79 shipped modules inspected |
-| Candidate initrd payload | Pass | 79 shipped modules inspected |
+| Evaluated full module output | Pass | 6,286 artifacts inspected |
+| Squashfs payload inspection | Pass on ISO `9ec2effd…` | 79 shipped artifacts; not re-run for the current image |
+| Initrd payload inspection | Pass on ISO `9ec2effd…` | 79 shipped artifacts; not re-run for the current image |
 | EFI payload | Inspected | No Linux kernel-module payload |
 | Artifact negative control | Pass | Synthetic `ppp_generic.ko.xz` returned status `1` |
 | Runtime negative control | Pass | Networked host returned `FARADAY: BREACHED` and status `1` |
 
-No mapped prohibited module artifact was found in the candidate's squashfs or initrd payload.
+No mapped prohibited module artifact was found in the squashfs or initrd payload
+of ISO `9ec2effd…` (`tests/results/archive/faraday-iso-artifact-verification.txt`).
+That inspection has not been repeated for the image named in `faraday-iso.sha256`,
+because the harness inspects the kernel module tree, not the image payloads.
 
 Parent-only and legacy policy symbols rely on the configuration check. Artifact mappings must be reviewed when the kernel changes. Checking a module tree does not prevent later privileged introduction of replacement modules.
 
