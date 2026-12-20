@@ -17,10 +17,13 @@ The seed lives in RAM only and is gone at power-off.
 
 ### Docs to respect
 
-- `SECURITY.md` — what the design defends and what it explicitly does not.
-- `SECURITY.md` — findings and remediation log; extend it when changing
-  security-relevant configuration.
-- `SECURITY.md` — positioning vs related projects.
+- `SECURITY.md` — the storage claim, what the boot gates report, what has been
+  checked, and what is out of scope. Extend it when changing security-relevant
+  configuration.
+- `PRODUCTION.md` — what the release profile changes, and the notes that keep it
+  working.
+- `TESTING.md` — host checks, QEMU, and the bench procedure with evidence rules.
+- `README.md` — what the product is and how a user runs it.
 
 ### Safety rules for agents
 

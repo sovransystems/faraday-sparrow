@@ -152,7 +152,7 @@ out="tests/results/${ts%%T*}-${cfg}-${sha:0:12}${sha:+}.md"
   echo "2. Run \`faraday-verify-media\` → \`FARADAY: MEDIA-OK\`."
   echo "3. Run test B (USB immutability) — see TESTING.md."
   echo "4. Run test A (stateless reboot), including \`FARADAY: TEARDOWN-COMPLETE\`."
-  echo "5. Record the results here and in SECURITY.md."
+  echo "5. Record the results in tests/results/ and update the status in README.md."
 } >"$out"
 
 echo "== evidence written to $out"
