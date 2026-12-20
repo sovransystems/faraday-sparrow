@@ -15,6 +15,16 @@ in
   isoImage.makeUsbBootable = true;
   isoImage.squashfsCompression = "zstd";
   isoImage.volumeID = "FARADAY";
+
+  # Keep the ISO hash a function of the configuration, not of the commit count.
+  # The default label embeds the git revision (and "dirty" when the tree is not
+  # clean), so every docs commit - and every harness run, since it writes its
+  # own evidence file - produced a new image hash. That made the recorded hash
+  # useless as an identity for the bench: you could never tell whether a flash
+  # was the image the checks described or just the same image at a later commit.
+  # The revision still belongs in the evidence file, which is where provenance
+  # is actually read from.
+  system.nixos.label = "faraday-prod";
   boot.loader.grub.memtest86.enable = lib.mkForce false; # installer sets plain true
 
   # --- Undo installer defaults (SECURITY_AUDIT.md F1/F2/F6/F7) ---

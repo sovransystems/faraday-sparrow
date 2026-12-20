@@ -15,6 +15,45 @@ record the hash, hardware, and date with the results.
 half — pre-flight hash/device guards, the flash-then-baseline order, and the
 evidence rules for a machine that cannot hand you a log file.
 
+## Booting the image in QEMU
+
+Before touching hardware, the gates, the pre-flight block and statelessness can
+all be exercised in a VM:
+
+```bash
+./tests/qemu-run.sh              # ISO attached as a USB stick (read-only)
+./tests/qemu-run.sh --mode iso   # attached as a CD-ROM, if USB boot is awkward
+./tests/qemu-run.sh --negative   # plus an extra disk and an e1000 NIC
+```
+
+The script refuses to boot an ISO whose hash does not match
+`faraday-iso.sha256`, so a green run cannot accidentally describe a different
+image. `--mode usb` is the interesting one: the medium is attached the way the
+stick is (USB mass storage, read-only), which is what makes the `boot USB` line
+meaningful.
+
+`--negative` is the control. It attaches a second disk and a NIC: if the kernel
+can see that disk, the `storage` gate must go `FAILED` and the kiosk must refuse
+to open Sparrow. If it stays `CLEAN` with a disk attached, either the disk is
+invisible to the kernel (good) or the gate is not looking (bad) — check
+`/run/faraday/storage.log` inside the guest to see which.
+
+What QEMU cannot tell you: test B, firmware behaviour, DRAM residency, or the
+camera path. Keep those on hardware.
+
+### Getting logs out of the guest
+
+The guest has no terminal to fetch a log from and the QEMU window cannot be
+copied from. Two ways:
+
+- **serial capture (default in `qemu-run.sh`)** — the pre-flight block is
+  mirrored to `/dev/ttyS0`, and the runner writes that to
+  `/tmp/faraday-serial-*.log` on the host. Add `console=ttyS0,115200` at the
+  boot menu to capture kernel and systemd output there too.
+- **screen dump** — `Ctrl+Alt+2` for the QEMU monitor, `screendump /tmp/x.ppm`,
+  `Ctrl+Alt+1` back. Convert to PNG and read it. Works with no guest changes at
+  all, which makes it the fallback when everything else fails.
+
 Host-side work comes first and is automated:
 
 ```bash

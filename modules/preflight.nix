@@ -109,6 +109,14 @@ in
         mkdir -p ${dir}
 
         status=OK
+
+        # Colour, because a verdict should read at a glance. The console is a
+        # VT and the serial line passes ANSI through, so this costs nothing.
+        esc=$(printf '\033')
+        good="''${esc}[1;32m"
+        bad="''${esc}[1;31m"
+        off="''${esc}[0m"
+
         {
           echo "=================================================="
           echo "  FARADAY SPARROW — pre-flight"
@@ -117,9 +125,9 @@ in
 
         ${lib.concatMapStringsSep "\n" (c: ''
           if ${c.command} >"${dir}/${c.name}.log" 2>&1; then
-            printf '  %-12s %-12s %s\n' ${lib.escapeShellArg c.label} ${lib.escapeShellArg c.ok} ${lib.escapeShellArg c.detail} >>"$report"
+            printf '  %-12s %s%-12s%s %s\n' ${lib.escapeShellArg c.label} "$good" ${lib.escapeShellArg c.ok} "$off" ${lib.escapeShellArg c.detail} >>"$report"
           else
-            printf '  %-12s %-12s %s\n' ${lib.escapeShellArg c.label} "FAILED" "${dir}/${c.name}.log" >>"$report"
+            printf '  %-12s %s%-12s%s %s\n' ${lib.escapeShellArg c.label} "$bad" "FAILED" "$off" "${dir}/${c.name}.log" >>"$report"
             # Show the reason, not just the verdict. A red line with no cause is
             # what sent us hunting through a VM console for an hour.
             grep -m5 -E 'FAIL|ERROR|unavailable|cannot' "${dir}/${c.name}.log" 2>/dev/null \
@@ -153,6 +161,13 @@ in
         # The user's first screen: the verdict, not the gate output. Details stay
         # in ${dir}/*.log for whoever diagnoses it later.
         cat "$report" >/dev/console
+
+        # Mirror to the serial line when one exists, so a QEMU host can capture
+        # the verdict in a file it can actually copy from. On a laptop with no
+        # serial port this is a no-op.
+        if [ -w /dev/ttyS0 ]; then
+          cat "$report" >/dev/ttyS0
+        fi
 
         # Boot continues either way; the session wrapper is what refuses to open
         # Sparrow. Failing this unit would give a user a recovery prompt they
