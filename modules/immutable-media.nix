@@ -19,8 +19,8 @@
 let
   cfg = config.faraday.immutableMedia;
 
-  verifyMedia = pkgs.writeShellScriptBin "faraday-verify-media" (
-    pkgs.replaceVars ../scripts/faraday-verify-media {
+  verifyMedia = pkgs.writeShellScriptBin "faraday-verify-media" ''
+    ${builtins.readFile (pkgs.replaceVars ../scripts/faraday-verify-media {
       pathPkgs = lib.makeBinPath (
         with pkgs;
         [
@@ -32,8 +32,8 @@ let
           util-linux
         ]
       );
-    }
-  );
+    })}
+  '';
 in
 {
   options.faraday.immutableMedia = {
