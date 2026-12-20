@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# Assemble a release for downloads.sovransystems.com from a passing run.
+#
+#   ./scripts/faraday-release                      # assemble dist/<version>/
+#   ./scripts/faraday-release --iso /path/to.iso   # when result/ is not the source
+#   ./scripts/faraday-release --upload             # assemble, then rsync
+#
+# Refuses to assemble if the ISO on disk does not hash to the value recorded in
+# faraday-iso.sha256, if the evidence file is missing, or if no signing key exists.
+# A release that cannot be checked is not a release.
+set -uo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
+upload=0
+iso=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --upload) upload=1 ;;
+    --iso) shift; iso=${1:-} ;;
+    -*) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+record=faraday-iso.sha256
+[ -f "$record" ] || { echo "no $record; run the release checks first" >&2; exit 2; }
+
+want=$(grep -oE '^[0-9a-f]{64}' "$record" | head -1)
+commit=$(sed -n 's/^# commit: //p' "$record")
+evidence=$(sed -n 's/^# evidence: //p' "$record")
+isoname=$(grep -oE '[^[:space:]]+\.iso$' "$record" | head -1)
+[ -n "$want" ] && [ -n "$isoname" ] || { echo "$record is malformed" >&2; exit 2; }
+
+[ -n "$iso" ] || iso=$(ls -1 result/iso/*.iso 2>/dev/null | head -1)
+[ -n "$iso" ] && [ -f "$iso" ] || { echo "no ISO found; pass --iso PATH" >&2; exit 2; }
+
+echo "== checking the image"
+got=$(sha256sum "$iso" | cut -d" " -f1)
+if [ "$got" != "$want" ]; then
+  echo "  the ISO on disk does not match $record" >&2
+  echo "    on disk:  $got" >&2
+  echo "    recorded: $want" >&2
+  echo "  either the build is stale or the record is; not publishing" >&2
+  exit 1
+fi
+echo "  matches the record ($(echo "$want" | cut -c1-12))"
+
+echo "== checking the evidence"
+[ -n "$evidence" ] && [ -f "$evidence" ] || { echo "  evidence file missing: ${evidence:-not recorded}" >&2; exit 1; }
+grep -q "$want" "$evidence" || { echo "  $evidence does not mention this hash" >&2; exit 1; }
+echo "  $evidence"
+
+if [ -n "$commit" ] && git rev-parse --verify -q HEAD >/dev/null; then
+  if [ "$(git rev-parse --short "$commit" 2>/dev/null)" != "$(git rev-parse --short HEAD)" ]; then
+    echo "  note: the image was built from $commit, HEAD is $(git rev-parse --short HEAD)"
+  fi
+fi
+
+short=$(echo "$want" | cut -c1-12)
+date=$(date -u +%Y-%m-%d)
+version="$date-$short"
+out="dist/$version"
+
+echo "== assembling dist/$version"
+mkdir -p "$out"
+cp -l "$iso" "$out/$isoname" 2>/dev/null || cp "$iso" "$out/$isoname"
+cp "$evidence" "$out/$(basename "$evidence")"
+printf "%s  %s\n" "$want" "$isoname" >"$out/SHA256SUMS"
+
+cat >"$out/RELEASE-NOTES.md" <<EOF
+# Faraday Sparrow $version
+
+Sparrow Bitcoin signing on an x86_64 laptop, booted from a USB stick. No network
+stack, no persistent storage.
+
+- ISO: \`$isoname\`
+- SHA-256: \`$want\`
+- built from commit: \`${commit:-unknown}\`
+- evidence: \`$(basename "$evidence")\`
+- published: $date
+
+## Verify
+
+    sha256sum -c SHA256SUMS
+    minisign -Vm SHA256SUMS -P \$(cat faraday-release.pub)
+
+The hash shows your download arrived intact. It does not show the image came from
+this source; that needs a reproducible build, which is not yet claimed.
+
+## Write it
+
+Raw write only: no Ventoy, no multiboot tools. Secure Boot must be off; the image is
+not signed by Microsoft. See the project README for the command for your system.
+
+## What was checked
+
+Read the evidence file. The boot gates report on the kernel and the media; they do
+not check the session. Confirm the wallet opens before signing.
+EOF
+
+echo "== signing"
+key=${FARADAY_SIGNING_KEY:-$HOME/.config/faraday/release.key}
+pub=${FARADAY_PUBLIC_KEY:-keys/release.pub}
+if command -v minisign >/dev/null 2>&1 && [ -f "$key" ] && [ -f "$pub" ]; then
+  ( cd "$out" && minisign -Sm SHA256SUMS -s "$key" -t "Faraday Sparrow $version" >/dev/null ) \
+    || { echo "  signing failed" >&2; exit 1; }
+  echo "  SHA256SUMS.minisig"
+elif [ "${FARADAY_ALLOW_UNSIGNED:-0}" = 1 ]; then
+  echo "  UNSIGNED (FARADAY_ALLOW_UNSIGNED=1): local testing only, do not publish" >&2
+else
+  echo "  no signing key, and an unsigned release must not be published." >&2
+  echo "  create one once, keep the secret off this machine:" >&2
+  echo "    minisign -G -p keys/release.pub -s ~/.config/faraday/release.key" >&2
+  echo "  then commit keys/release.pub so people can check signatures." >&2
+  echo "  nothing was published; dist/ is incomplete and safe to delete." >&2
+  exit 1
+fi
+
+
+# The public key travels with the artifacts: every document tells the reader to
+# verify against faraday-release.pub, so it has to be in the directory they
+# downloaded, as well as at the root for the LATEST path.
+cp "$pub" "$out/faraday-release.pub"
+cp "$pub" "dist/faraday-release.pub"
+
+# Prove the signing key and the committed public key are a pair. A mismatch is
+# otherwise invisible here and fails only in a stranger's terminal.
+if ! ( cd "$out" && ${MINISIGN:-minisign} -Vm SHA256SUMS -P "$(cat faraday-release.pub)" >/dev/null 2>&1 ); then
+  echo "  the signature does not verify against $pub" >&2
+  echo "  the signing key and the committed public key are not a pair; not publishing" >&2
+  exit 1
+fi
+echo "  signature verifies against $pub (faraday-release.pub in the release)"
+echo "$version" >dist/LATEST
+
+{
+  echo "<!doctype html><meta charset=utf-8><title>Faraday Sparrow downloads</title>"
+  echo "<h1>Faraday Sparrow</h1>"
+  echo "<p>Current: <a href=\"$version/\">$version</a></p><ul>"
+  for d in $(ls -1r dist 2>/dev/null | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}-'); do
+    echo "<li><a href=\"$d/\">$d</a></li>"
+  done
+  echo "</ul><p>Verify with <code>sha256sum -c SHA256SUMS</code> inside a release directory.</p>"
+} >dist/index.html
+
+echo
+echo "dist/$version is ready:"
+ls -1 "$out" | sed "s/^/  /"
+echo
+dest=${FARADAY_UPLOAD:-downloads.sovransystems.com:/srv/downloads/faraday}
+publish() {
+  case "$dest" in
+    *:*)
+      host=${dest%%:*}; path=${dest#*:}
+      if command -v rsync >/dev/null 2>&1; then
+        rsync -av --chmod=D755,F644 dist/ "$host:$path/"
+      else
+        # NixOS does not always have rsync; tar over ssh needs nothing extra.
+        tar -C dist -cf - . | ssh "$host" "mkdir -p '$path' && tar -C '$path' -xf -"
+      fi
+      ;;
+    *)
+      mkdir -p "$dest" && cp -a dist/. "$dest"/
+      ;;
+  esac
+}
+
+if [ "$upload" -eq 1 ]; then
+  echo "== uploading to $dest"
+  publish || { echo "  upload failed" >&2; exit 1; }
+  echo "  published: https://downloads.sovransystems.com/faraday/$version/"
+else
+  echo "Upload with:"
+  echo "  ./scripts/faraday-release --upload"
+  echo "  (or: tar -C dist -cf - . | ssh ${dest%%:*} \"mkdir -p ${dest#*:} && tar -C ${dest#*:} -xf -\")"
+fi
