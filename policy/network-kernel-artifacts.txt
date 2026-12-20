@@ -1,4 +1,6 @@
-# Audited against Linux 6.12.93 Kconfig and Kbuild.
+# Written against Linux 6.12.93 Kconfig and Kbuild, and re-checked against Linux
+# 6.18.69: every policy symbol is defined there, every evidence path resolves, and
+# every direct or shared module is referenced by the Makefiles at that path.
 # Re-review this file when the kernel version or network policy changes.
 # Format: SYMBOL|CLASS|MODULES|EVIDENCE
 # direct: the symbol directly produces the listed top-level module(s).
