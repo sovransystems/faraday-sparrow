@@ -82,7 +82,7 @@ stack, no persistent storage.
 ## Verify
 
     sha256sum -c SHA256SUMS
-    minisign -Vm SHA256SUMS -P \$(cat faraday-release.pub)
+    minisign -Vm SHA256SUMS -p faraday-release.pub
 
 The hash shows your download arrived intact. It does not show the image came from
 this source; that needs a reproducible build, which is not yet claimed.
@@ -125,7 +125,7 @@ cp "$pub" "dist/faraday-release.pub"
 
 # Prove the signing key and the committed public key are a pair. A mismatch is
 # otherwise invisible here and fails only in a stranger's terminal.
-if ! ( cd "$out" && ${MINISIGN:-minisign} -Vm SHA256SUMS -P "$(cat faraday-release.pub)" >/dev/null 2>&1 ); then
+if ! ( cd "$out" && ${MINISIGN:-minisign} -Vm SHA256SUMS -p faraday-release.pub >/dev/null 2>&1 ); then
   echo "  the signature does not verify against $pub" >&2
   echo "  the signing key and the committed public key are not a pair; not publishing" >&2
   exit 1
