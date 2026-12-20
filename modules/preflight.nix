@@ -196,7 +196,10 @@ in
         echo "" >>"$report"
         echo "--------------------------------------------------" >>"$report"
         if [ "$status" = "OK" ]; then
-          echo "  READY — starting Sparrow" >>"$report"
+          # Not READY: nothing has opened yet. The gates prove the machine is
+          # sealed, not that the wallet works, and a device whose screen tells
+          # the truth should not spend a word it has not earned.
+          echo "  STARTING — opening the wallet" >>"$report"
         else
           echo "  STOP — do not sign on this machine." >>"$report"
           echo "  Power it off and report what this screen says." >>"$report"
