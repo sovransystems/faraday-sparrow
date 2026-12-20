@@ -2,7 +2,7 @@
   description = "Faraday Sparrow — full Sparrow on an amnesic USB. No radios in the kernel.";
 
   inputs = {
-    # Pinned to commit (SECURITY_AUDIT.md F5) — nixpkgs release-25.11 rev
+    # Pinned to commit (SECURITY.md F5) — nixpkgs release-25.11 rev
     # b6018f87, whose version string is 25.11.20260630.b6018f8. That string is
     # the same one embedded in the ISO filename; it is a nixpkgs version, not a
     # date, so it will not move when the pin does.
@@ -28,7 +28,7 @@
 
     # Production profile: same kernel policy and release gate, no terminal, no
     # sudo, no package manager, RAM-only session state, read-only boot media and
-    # an explicit teardown. See docs/PRODUCTION-HARDENING.md.
+    # an explicit teardown. See PRODUCTION.md.
     nixosConfigurations.faraday-prod = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       specialArgs = { inherit inputs; };

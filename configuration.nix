@@ -27,7 +27,7 @@ in
   system.nixos.label = "faraday-prod";
   boot.loader.grub.memtest86.enable = lib.mkForce false; # installer sets plain true
 
-  # --- Undo installer defaults (SECURITY_AUDIT.md F1/F2/F6/F7) ---
+  # --- Undo installer defaults (SECURITY.md F1/F2/F6/F7) ---
   # installation-cd-base sets hardware.enableAllHardware = true (plain), which
   # forces firmware in and adds initrd network drivers (virtio_net etc.).
   # installation-device sets NetworkManager on, sshd on (mkDefault — our false
@@ -188,7 +188,7 @@ in
   services.pipewire.enable = false;
   services.pulseaudio.enable = false;
   # accounts-daemon stays ON: lightdm wires it in (set-session + wants=);
-  # it is local session metadata, not network surface (SECURITY_AUDIT.md #3).
+  # it is local session metadata, not network surface (SECURITY.md #3).
   services.udisks2.enable = false;
   services.upower.enable = false;
   services.gnome.gnome-keyring.enable = false;

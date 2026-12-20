@@ -13,7 +13,7 @@
 #
 # What this module does NOT do: it does not stop a root process from mounting
 # a disk, and it does not wipe live process memory. See
-# docs/PRODUCTION-HARDENING.md for the claim language this supports.
+# PRODUCTION.md for the claim language this supports.
 { config, lib, pkgs, ... }:
 
 let

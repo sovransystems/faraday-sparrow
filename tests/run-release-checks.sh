@@ -4,7 +4,7 @@
 # One command that produces one evidence file: it builds the ISO, hashes it,
 # runs the configuration/artifact/hardening/static checks and writes a markdown
 # record under tests/results/. That file is what gets quoted in
-# SECURITY_AUDIT.md, so nothing has to be remembered by hand.
+# SECURITY.md, so nothing has to be remembered by hand.
 #
 # Usage:
 #   ./tests/run-release-checks.sh [nixosConfiguration]   # default: faraday-prod
@@ -150,15 +150,15 @@ out="tests/results/${ts%%T*}-${cfg}-${sha:0:12}${sha:+}.md"
   echo
   echo "1. Flash this exact ISO hash and run \`verify-airgap\` → \`FARADAY: SEALED\`."
   echo "2. Run \`faraday-verify-media\` → \`FARADAY: MEDIA-OK\`."
-  echo "3. Run test B (USB immutability) — see tests/README.md."
+  echo "3. Run test B (USB immutability) — see TESTING.md."
   echo "4. Run test A (stateless reboot), including \`FARADAY: TEARDOWN-COMPLETE\`."
-  echo "5. Record the results here and in SECURITY_AUDIT.md."
+  echo "5. Record the results here and in SECURITY.md."
 } >"$out"
 
 echo "== evidence written to $out"
 
 # --- 4. authoritative hash ------------------------------------------------
-# faraday-iso.sha256 is what README/SECURITY_AUDIT quote and what gets flashed.
+# faraday-iso.sha256 is what README/SECURITY quote and what gets flashed.
 # Rewrite it only when the whole run passed: a failing build must never replace
 # a known-good record with an unverified hash.
 if [ "$n_fail" -eq 0 ] && [ -n "$sha" ]; then
