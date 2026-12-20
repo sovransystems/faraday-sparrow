@@ -75,6 +75,49 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    # NVRAM is persistent storage, and on UEFI the OS reaches it through
+    # efivarfs at /sys/firmware/efi/efivars. The storage gate reports that mount
+    # as a finding and is right to: the claim covers every writable persistent
+    # medium in the machine, and firmware variables are one. Closing the mount
+    # is the fix; softening the gate would make CLEAN mean "clean apart from the
+    # parts we excluded". Nothing in a signer needs EFI variables.
+    systemd.services.faraday-close-nvram = {
+      description = "Faraday: close the firmware NVRAM to the OS before the gates";
+
+      wantedBy = [ "multi-user.target" ];
+      after = [ "local-fs.target" ];
+      before = [ "faraday-preflight.service" ];
+
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+
+      path = [
+        pkgs.util-linux
+        pkgs.coreutils
+        pkgs.gnugrep
+      ];
+
+      script = ''
+        set -u
+        if ! grep -q efivarfs /proc/mounts; then
+          echo "efivarfs is not mounted; nothing to close"
+          exit 0
+        fi
+        # Plain umount first: a lazy one can leave the mount listed for a
+        # moment, and the gate reads /proc/mounts seconds later.
+        umount /sys/firmware/efi/efivars 2>/dev/null \
+          || umount -l /sys/firmware/efi/efivars 2>/dev/null \
+          || true
+        if grep -q efivarfs /proc/mounts; then
+          echo "efivarfs is still mounted; the storage gate will report it"
+          exit 1
+        fi
+        echo "efivarfs is unmounted: the OS cannot reach the platform NVRAM"
+      '';
+    };
+
     systemd.services.faraday-preflight = {
       description = "Faraday pre-flight: air gap, boot media, volatile storage";
 
