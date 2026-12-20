@@ -37,7 +37,7 @@ json=$(nix eval --json --apply 'c: {
   swapDevices = map (d: d.device) c.swapDevices;
   coredump = c.systemd.coredump.enable;
   limitCore = c.systemd.settings.Manager.DefaultLimitCORE or null;
-  sleepConfig = c.systemd.sleep.extraConfig;
+  sleep = c.systemd.sleep.settings.Sleep;
   logind = c.services.logind.settings.Login;
   sysctl = c.boot.kernel.sysctl;
   kernelParams = c.boot.kernelParams;
@@ -48,13 +48,13 @@ json=$(nix eval --json --apply 'c: {
   lockMediaWantedBy = c.systemd.services."faraday-lock-media".wantedBy or [];
   lockMediaBefore = c.systemd.services."faraday-lock-media".before or [];
 
-  journald = c.services.journald.extraConfig;
+  journald = c.services.journald.settings.Journal;
   udevRules = c.services.udev.extraRules;
   ledger = c.hardware.ledger.enable;
   sudo = c.security.sudo.enable;
   nixEnable = c.nix.enable;
-  autoLogin = c.services.xserver.displayManager.autoLogin.user;
-  autoLoginEnabled = c.services.xserver.displayManager.autoLogin.enable;
+  autoLogin = c.services.displayManager.autoLogin.user;
+  autoLoginEnabled = c.services.displayManager.autoLogin.enable;
   gettyAutologin = c.services.getty.autologinUser;
   blacklist = c.boot.blacklistedKernelModules;
 
@@ -91,7 +91,7 @@ has '.coredump == false' \
   && pass "DefaultLimitCORE is 0 (no core files)" || fail "DefaultLimitCORE is $(jq -r '.limitCore' <<<"$json")"
 
 for opt in AllowSuspend AllowHibernation AllowSuspendThenHibernate AllowHybridSleep; do
-  grep -q "^${opt}=no$" <<<"$(jq -r '.sleepConfig' <<<"$json")" \
+  [ "$(jq -r ".sleep.${opt}" <<<"$json")" = "no" ] \
     && pass "sleep: ${opt}=no" || fail "sleep: ${opt}=no missing"
 done
 
@@ -103,7 +103,7 @@ for opt in HandleLidSwitch HandleLidSwitchExternalPower HandleLidSwitchDocked Ha
     && pass "logind ${opt}=ignore" || fail "logind ${opt}=$(jq -r ".logind.${opt}" <<<"$json")"
 done
 
-[ "$(jq -r '.journald' <<<"$json" | grep -c 'Storage=volatile' || true)" -ge 1 ] \
+[ "$(jq -r '.journald.Storage // empty' <<<"$json")" = "volatile" ] \
   && pass "journald is volatile" || fail "journald Storage=volatile missing"
 
 # --- RAM-backed session home ----------------------------------------------

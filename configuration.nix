@@ -129,7 +129,7 @@ in
         HIBERNATION_COMP_LZO = unset;
         HIBERNATION_COMP_LZ4 = unset;
         KEXEC = no;
-        KEXEC_FILE = unset;
+        KEXEC_FILE = no;
         KEXEC_SIG = unset;
         KEXEC_SIG_FORCE = unset;
         KEXEC_IMAGE_VERIFY_SIG = unset;
