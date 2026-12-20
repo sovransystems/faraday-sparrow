@@ -112,6 +112,9 @@ in
 
         # Colour, because a verdict should read at a glance. The console is a
         # VT and the serial line passes ANSI through, so this costs nothing.
+        reasons=${dir}/preflight.reason
+        : >"$reasons"
+
         esc=$(printf '\033')
         good="''${esc}[1;32m"
         bad="''${esc}[1;31m"
@@ -130,6 +133,10 @@ in
             printf '  %-12s %s%-12s%s %s\n' ${lib.escapeShellArg c.label} "$bad" "FAILED" "$off" "${dir}/${c.name}.log" >>"$report"
             # Show the reason, not just the verdict. A red line with no cause is
             # what sent us hunting through a VM console for an hour.
+            reason=$(grep -m1 -E 'FAIL|ERROR|unavailable|cannot' "${dir}/${c.name}.log" 2>/dev/null \
+              | sed -e 's/^ *//' -e 's/[[:space:]]*$//' -e 's/  */ /g' | cut -c1-110)
+            printf '%s FAILED: %s\n' ${lib.escapeShellArg c.label} \
+              "''${reason:-see ${dir}/${c.name}.log}" >>"$reasons"
             grep -m5 -E 'FAIL|ERROR|unavailable|cannot' "${dir}/${c.name}.log" 2>/dev/null \
               | sed 's/^/                 /' >>"$report" || true
             status=FAILED
