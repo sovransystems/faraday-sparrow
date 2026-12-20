@@ -206,6 +206,16 @@ has '.kernelParams | index("init_on_free=1")' \
 [ "$(jq -r '.sysctl["fs.suid_dumpable"]' <<<"$json")" = "0" ] \
   && pass "fs.suid_dumpable=0" || fail "fs.suid_dumpable is $(jq -r '.sysctl["fs.suid_dumpable"]' <<<"$json")"
 
+# A wrapper built with `writeShellScriptBin "x" (someStorePath)` is one line that
+# execs a non-executable file: it exits 127 forever and the gate silently never
+# runs. Three gates shipped like that - the media check, the teardown and the
+# session report - and it went unnoticed because none of them had ever executed.
+if grep -rn -E 'writeShellScriptBin "[^"]*" \(' --include=*.nix modules profiles 2>/dev/null | grep -q .; then
+  fail "a shell wrapper is given a store path instead of readFile text (it cannot execute)"
+else
+  pass "shell wrappers interpolate their script text with readFile"
+fi
+
 # The ISO hash is not cross-checked against prose any more: README.md and
 # SECURITY_AUDIT.md point at faraday-iso.sha256 instead of quoting it, precisely
 # because the hash moves with every commit and three copies cannot stay in step.
