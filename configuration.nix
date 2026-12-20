@@ -130,6 +130,9 @@ in
         HIBERNATION_COMP_LZ4 = unset;
         KEXEC = no;
         KEXEC_FILE = no;
+        # KEXEC_HANDOVER selects KEXEC_FILE, and nixpkgs turns it on from
+        # 6.16. A select overrides a forced no, so both must be off.
+        KEXEC_HANDOVER = no;
         KEXEC_SIG = unset;
         KEXEC_SIG_FORCE = unset;
         KEXEC_IMAGE_VERIFY_SIG = unset;
