@@ -9,6 +9,7 @@
 #   ./tests/qemu-run.sh --mode iso      # attached as a CD-ROM instead
 #   ./tests/qemu-run.sh --negative      # also attach an extra disk + NIC
 #   ./tests/qemu-run.sh --memory 8192
+#   ./tests/qemu-run.sh --uefi       # UEFI firmware, as a laptop has: mounts efivarfs
 #
 # What this can show:
 #   * the three pre-flight lines and the fail-closed path
@@ -27,6 +28,7 @@ cd "$root" || exit 2
 
 mode=usb
 negative=0
+uefi=0
 memory=4096
 
 while [ $# -gt 0 ]; do
@@ -34,6 +36,7 @@ while [ $# -gt 0 ]; do
     --mode) mode=${2:-}; shift 2 ;;
     --mode=*) mode=${1#*=}; shift ;;
     --negative) negative=1; shift ;;
+    --uefi) uefi=1; shift ;;
     --memory) memory=${2:-}; shift 2 ;;
     --memory=*) memory=${1#*=}; shift ;;
     -h | --help) sed -n '2,26p' "$0"; exit 0 ;;
@@ -98,6 +101,29 @@ args=(
   -display gtk
   -nic none
 )
+
+if [ "$uefi" = 1 ]; then
+  # UEFI, because that is what a laptop's firmware is. It also changes what the
+  # storage gate sees: systemd mounts efivarfs at /sys/firmware/efi/efivars on
+  # UEFI, and not at all under SeaBIOS. A gate that only ever passed here was
+  # never exercised against the thing it exists to catch.
+  ovmf=${OVMF_DIR:-$(nix eval --raw nixpkgs#OVMF.fd 2>/dev/null || true)}
+  if [ -z "$ovmf" ] || [ ! -f "$ovmf/FV/OVMF_CODE.fd" ]; then
+    echo "--uefi needs the OVMF firmware." >&2
+    echo "  run inside: nix shell nixpkgs#qemu nixpkgs#OVMF" >&2
+    echo "  or set OVMF_DIR to a directory containing FV/OVMF_CODE.fd" >&2
+    exit 2
+  fi
+  vars=$(mktemp /tmp/faraday-OVMF_VARS-XXXXXX.fd)
+  cp "$ovmf/FV/OVMF_VARS.fd" "$vars" 2>/dev/null \
+    || cp "$ovmf/FV/OVMF_VARS.secboot.fd" "$vars" \
+    || { echo "no OVMF_VARS in $ovmf/FV" >&2; exit 2; }
+  echo "== UEFI: code $ovmf/FV/OVMF_CODE.fd, scratch NVRAM $vars"
+  args+=(
+    -drive "if=pflash,format=raw,readonly=on,file=$ovmf/FV/OVMF_CODE.fd"
+    -drive "if=pflash,format=raw,file=$vars"
+  )
+fi
 
 case "$mode" in
   usb)
