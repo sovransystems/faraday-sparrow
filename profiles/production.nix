@@ -89,8 +89,14 @@ let
     # on screen in one sentence.
     status=$(${pkgs.coreutils}/bin/cat /run/faraday/preflight.status 2>/dev/null || echo MISSING)
     if [ "$status" != "OK" ]; then
+      # The reason travels with the message. The console block is gone by the
+      # time the kiosk starts, so a bare "pre-flight FAILED" leaves the user -
+      # and whoever they report to - with nothing to act on.
+      reason=$(${pkgs.coreutils}/bin/cat /run/faraday/preflight.reason 2>/dev/null \
+        | ${pkgs.coreutils}/bin/head -n2 | ${pkgs.coreutils}/bin/tr '\n' ' ')
+      [ -n "$reason" ] || reason="reason unavailable; see /run/faraday/*.log"
       ${pkgs.i3}/bin/i3-nagbar -t error -m \
-        "FARADAY: pre-flight $status. Do not sign on this machine. Power it off and report what the boot screen said." &
+        "FARADAY: pre-flight $status - $reason  Do not sign on this machine. Power it off and report this message." &
       exec ${pkgs.coreutils}/bin/sleep infinity
     fi
 
