@@ -92,6 +92,19 @@ this source; that needs a reproducible build, which is not yet claimed.
 Raw write only: no Ventoy, no multiboot tools. Secure Boot must be off; the image is
 not signed by Microsoft. See the project README for the command for your system.
 
+## Status
+
+This is a candidate build, not a verified release. Checked: the kernel
+configuration against the written network policy, the module artifacts, the
+hardening symbols, and the profile invariants, all recorded in the evidence file
+shipped beside this note; and one QEMU boot, where the three gates reported
+SEALED, READ-ONLY and CLEAN and Sparrow opened on the wallet view.
+
+Not checked: target hardware, tests A and B (statelessness across a reboot and
+that the stick is unchanged), the camera, SeedQR import, QR signing, and payload
+inspection of this image. Do not treat a passing download as evidence for any of
+those.
+
 ## What was checked
 
 Read the evidence file. The boot gates report on the kernel and the media; they do
