@@ -51,3 +51,12 @@ evidence path: `faraday-iso.sha256`.
 - `SECURITY.md` — claim, gates, evidence, scope
 - `PRODUCTION.md` — what the release image changes
 - `TESTING.md` — host checks, QEMU, bench procedure
+
+## License
+
+Copyright 2026 Faraday Sparrow. Licensed under the Apache License, Version 2.0 —
+the full text is in `LICENSE`.
+
+The ISO also contains software under other licenses: Sparrow (Apache-2.0), the Linux
+kernel and bootloader (GPL-2.0), and NixOS packages under their own terms. Each keeps
+its own license and copyright; nothing here changes them.

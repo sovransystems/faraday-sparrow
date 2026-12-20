@@ -33,3 +33,8 @@ The seed lives in RAM only and is gone at power-off.
   network kernel drivers may be added "for convenience" or "for testing".
 - Assume the target machine is offline in all test instructions.
 
+
+### Licence
+
+The repository is Apache-2.0; the text is in `LICENSE`. Do not add code under an
+incompatible licence, and do not edit `LICENSE`.
