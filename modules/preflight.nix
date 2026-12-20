@@ -93,9 +93,11 @@ in
 
       # The production image trims systemPackages hard, so nothing here may rely
       # on an inherited PATH.
+      # Each gate wrapper prepends its own tools; this is only for the report.
       path = [
         pkgs.coreutils
         pkgs.gnugrep
+        pkgs.gnused
       ];
 
       # A failing gate must not fail the boot: the point is to show the user a
@@ -117,7 +119,11 @@ in
           if ${c.command} >"${dir}/${c.name}.log" 2>&1; then
             printf '  %-12s %-12s %s\n' ${lib.escapeShellArg c.label} ${lib.escapeShellArg c.ok} ${lib.escapeShellArg c.detail} >>"$report"
           else
-            printf '  %-12s %-12s %s\n' ${lib.escapeShellArg c.label} "FAILED" "details in ${dir}/${c.name}.log" >>"$report"
+            printf '  %-12s %-12s %s\n' ${lib.escapeShellArg c.label} "FAILED" "${dir}/${c.name}.log" >>"$report"
+            # Show the reason, not just the verdict. A red line with no cause is
+            # what sent us hunting through a VM console for an hour.
+            grep -m5 -E 'FAIL|ERROR|unavailable|cannot' "${dir}/${c.name}.log" 2>/dev/null \
+              | sed 's/^/                 /' >>"$report" || true
             status=FAILED
           fi
         '') cfg.checks}

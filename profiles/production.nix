@@ -26,18 +26,38 @@ let
   # The gates the user should never have to run by hand. verify-airgap and
   # faraday-verify-media were already in the image; faraday-verify-volatile was
   # written but never packaged, so it could not be run at all.
-  verifyAirgap = pkgs.writeShellScriptBin "verify-airgap" (
-    builtins.readFile (pkgs.replaceVars ../verify-airgap { inherit policyFile; })
+  # The gates need tools the production profile deliberately trims from the
+  # system path, so each wrapper carries its own. Missing zcat/ip/lsmod turned
+  # a healthy machine into 'air gap FAILED' until this was fixed.
+  gatePath = lib.makeBinPath (
+    with pkgs;
+    [
+      coreutils
+      gawk
+      glibc.bin # getent
+      gnugrep
+      gzip # zcat for /proc/config.gz
+      iproute2 # ip
+      kmod # lsmod
+      systemd # systemctl
+      util-linux # findmnt, lsblk, blockdev
+    ]
   );
 
-  verifyVolatile = pkgs.writeShellScriptBin "faraday-verify-volatile" (
-    builtins.readFile ../scripts/faraday-verify-volatile
-  );
+  verifyAirgap = pkgs.writeShellScriptBin "verify-airgap" ''
+    export PATH="${gatePath}:$PATH"
+    ${builtins.readFile (pkgs.replaceVars ../verify-airgap { inherit policyFile; })}
+  '';
+
+  verifyVolatile = pkgs.writeShellScriptBin "faraday-verify-volatile" ''
+    export PATH="${gatePath}:$PATH"
+    ${builtins.readFile ../scripts/faraday-verify-volatile}
+  '';
 
   # Content check of the medium. Content-addressed packaging keeps the common
   # tools on PATH without depending on the trimmed system profile.
   usbDigest = pkgs.writeShellScriptBin "faraday-usb-digest" ''
-    export PATH="${lib.makeBinPath (with pkgs; [ coreutils util-linux gnugrep ])}:$PATH"
+    export PATH="${gatePath}:$PATH"
     ${builtins.readFile ../scripts/faraday-usb-digest}
   '';
 
