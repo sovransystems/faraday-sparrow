@@ -95,3 +95,6 @@ Not addressed:
 4. QEMU results tied to that hash, including the wallet opening.
 5. Hardware: boot, pre-flight photographed, camera, SeedQR import, signing,
    teardown, `usb-immutability.sh verify`, second boot empty.
+
+A published hash shows a download arrived intact. It does not show provenance, which
+needs a reproducible build; the build is not claimed reproducible.

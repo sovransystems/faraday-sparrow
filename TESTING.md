@@ -126,6 +126,38 @@ source from the Nix store. A symbol that no longer exists is reported as dead wh
 it was `unset` — harmless, remove it — and as a failure when it was `no`, `yes` or
 `module`, because the build will reject it.
 
+## Publishing
+
+`scripts/faraday-release` assembles a release from a passing run and refuses to
+publish a mismatch: if the ISO on disk does not hash to the value in
+`faraday-iso.sha256`, or the evidence file is missing or does not mention that hash,
+nothing is produced.
+
+It writes `dist/<date>-<sha12>/` holding the ISO, `SHA256SUMS`, `SHA256SUMS.minisig`,
+the evidence file and `RELEASE-NOTES.md`, plus `dist/index.html` and `dist/LATEST`.
+Without a signing key it stops rather than produce an unsigned release.
+
+```bash
+./scripts/faraday-release            # assemble
+./scripts/faraday-release --upload   # assemble, then copy to the host
+```
+
+The upload target comes from `FARADAY_UPLOAD`, default
+`downloads.sovransystems.com:/srv/downloads/faraday`. It uses rsync when present and
+falls back to tar over ssh, because NixOS does not always install rsync. Serve the
+directory as static files; nothing on the host executes.
+
+Create the signing key once, keep the secret off the build machine, and commit the
+public half:
+
+```bash
+minisign -G -p keys/release.pub -s ~/.config/faraday/release.key
+```
+
+A published hash shows a download arrived intact. It does not show provenance, which
+needs a rebuild; do not describe the build as reproducible until two builds produce
+identical bytes.
+
 ## Evidence rules
 
 - write nothing to the stick, a disk or a network share; any write invalidates test B
