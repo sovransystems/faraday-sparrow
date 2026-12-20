@@ -178,10 +178,6 @@ if [ "$n_fail" -eq 0 ] && [ -n "$sha" ]; then
   ln -sfn "$iso_dir" result
   echo "== faraday-iso.sha256 rewritten; commit it together with the evidence file"
   echo "== flash with: sudo dd if=$iso of=/dev/sdX bs=4M status=progress conv=fsync"
-  if ! grep -q "$sha" README.md 2>/dev/null || ! grep -q "$sha" SECURITY_AUDIT.md 2>/dev/null; then
-    echo "== NOTE: README.md and/or SECURITY_AUDIT.md still quote an older hash."
-    echo "   Update both to $sha; static-checks will keep failing until they agree."
-  fi
 fi
 if [ "$n_fail" -eq 0 ]; then
   echo "== RESULT: host-side checks passed (runtime gates still open)"

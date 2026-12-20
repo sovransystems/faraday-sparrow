@@ -153,10 +153,17 @@ cat faraday-iso.sha256     # SHA-256 + ISO name + commit + evidence file
 Host-side evidence for whichever hash that file names is the matching
 `tests/results/<date>-faraday-prod-<sha>.md`.
 
-The runtime gates are **not** yet run against this hash: `verify-airgap`
-(`FARADAY: SEALED`), `faraday-verify-media` (`FARADAY: MEDIA-OK`), test B (USB
-immutability) and test A (stateless reboot). Until they are, this is a
+The runtime gates have been observed passing on a running system in QEMU:
+`air gap SEALED`, `boot USB READ-ONLY`, `storage CLEAN`, followed by the wallet
+opening. They have **not** been run on hardware, and tests A (stateless reboot)
+and B (USB immutability) have not been run at all. Until they have, this is a
 host-checked candidate, not a verified release.
+
+A green pre-flight proves the machine is sealed. It does not prove the wallet
+opens: the production image shipped for weeks with a package set that left the
+graphical session unable to run `mkdir`, so every boot sealed itself correctly
+and then failed to start anything. The wallet screen is now part of the runtime
+acceptance criteria for that reason.
 
 | Verification | Result | Where |
 |---|---|---|
@@ -164,9 +171,9 @@ host-checked candidate, not a verified release.
 | Canonical network policy | Passed; 46 policy symbols | `check-kernel-config` |
 | Kernel artifact inspection | Passed; 6,286 module artifacts, 47 audited relations | `check-kernel-artifacts` |
 | Kernel hardening symbols | Passed; required and recommended sets | `check-kernel-hardening` |
-| Profile static invariants | Passed; 42 checks | `tests/static-checks.sh` |
+| Profile static invariants | Passed; 43 checks | `tests/static-checks.sh` |
 | Squashfs / initrd payload inspection | Last run on ISO `9ec2effd…` (79 artifacts) | `tests/results/archive/faraday-iso-artifact-verification.txt` |
-| Runtime gates: air gap, boot media, storage | **Not yet run on hardware** | boot screen, three lines |
+| Runtime gates: air gap, boot media, storage | Pass in QEMU; **not yet run on hardware** | boot screen, three lines |
 | Test B — USB immutability | **Not yet run** | `tests/usb-immutability.sh` |
 | Test A — stateless reboot | **Not yet run** | `tests/README.md` |
 

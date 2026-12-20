@@ -38,8 +38,15 @@ to open Sparrow. If it stays `CLEAN` with a disk attached, either the disk is
 invisible to the kernel (good) or the gate is not looking (bad) — check
 `/run/faraday/storage.log` inside the guest to see which.
 
-What QEMU cannot tell you: test B, firmware behaviour, DRAM residency, or the
-camera path. Keep those on hardware.
+QEMU **does** exercise the boot gates, the kiosk session, the wallet opening and
+the shutdown teardown — everything that is a process. What it cannot tell you:
+test B (USB immutability), firmware behaviour, DRAM residency, or the camera path.
+Keep those on hardware.
+
+A green pre-flight is not evidence the product runs. The production image once
+passed all three gates on an image whose session could not start at all, because
+the gates were evaluated long before anything tried to open a window. Always boot
+the image and confirm the wallet appears.
 
 ### Getting logs out of the guest
 
