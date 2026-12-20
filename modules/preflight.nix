@@ -221,9 +221,13 @@ in
                 echo "---- ${c.name}.log (last 40 lines) ----"
                 tail -n 40 "${dir}/${c.name}.log" 2>/dev/null
                 echo "---- end ${c.name}.log ----"
-              } >/dev/ttyS0
+              } | timeout 5 cat >/dev/ttyS0
             fi
             status=FAILED
+            # Written now, not at the end of the script: the verdict must
+            # survive anything that hangs afterwards, and a blocked serial
+            # write is exactly such a thing.
+            echo "$status" >"$status_file"
           fi
         '') cfg.checks}
 
@@ -260,7 +264,7 @@ in
         # the verdict in a file it can actually copy from. On a laptop with no
         # serial port this is a no-op.
         if [ -w /dev/ttyS0 ]; then
-          cat "$report" >/dev/ttyS0
+          timeout 5 cat "$report" >/dev/ttyS0
         fi
 
         # Boot continues either way; the session wrapper is what refuses to open

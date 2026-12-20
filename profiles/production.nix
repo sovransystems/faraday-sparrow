@@ -321,7 +321,7 @@ in
       # session would turn a cosmetic bug into an unusable machine.
       if ${pkgs.procps}/bin/pgrep -u ${sessionUser} -f -i sparrow >/dev/null 2>&1; then
         if [ -w /dev/ttyS0 ]; then
-          echo "---- kiosk watchdog: sparrow is running but no window matched 'sparrow' within 60s ----" >/dev/ttyS0
+          echo "---- kiosk watchdog: sparrow is running but no window matched 'sparrow' within 60s ----" | ${pkgs.coreutils}/bin/timeout 5 ${pkgs.coreutils}/bin/cat >/dev/ttyS0
         fi
         exit 0
       fi
@@ -349,7 +349,7 @@ in
           echo "---- kiosk watchdog: no wallet window after 60s ----"
           ${pkgs.systemd}/bin/journalctl -b -u display-manager --no-pager -n 40 2>/dev/null
           echo "---- end ----"
-        } >/dev/ttyS0
+        } | ${pkgs.coreutils}/bin/timeout 5 ${pkgs.coreutils}/bin/cat >/dev/ttyS0
       fi
       exit 0
     '';
@@ -379,7 +379,7 @@ in
           echo "=================================================="
         }
         report >/dev/console
-        [ -w /dev/ttyS0 ] && report >/dev/ttyS0
+        [ -w /dev/ttyS0 ] && report | ${pkgs.coreutils}/bin/timeout 5 ${pkgs.coreutils}/bin/cat >/dev/ttyS0
         exit 0
       '';
     };
