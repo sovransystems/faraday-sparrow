@@ -20,32 +20,41 @@ say_pass() { echo "  PASS  $*"; n_pass=$((n_pass + 1)); }
 say_fail() { echo "  FAIL  $*"; n_fail=$((n_fail + 1)); }
 say_warn() { echo "  WARN  $*"; n_warn=$((n_warn + 1)); }
 
+# findmnt given a path prints the mount for that path *and any mounts nested
+# under it*, so a path with a submount yields several lines. Comparing that to
+# 'overlay' fails and the failure message gets truncated at the newline, which
+# is how '/nix/store is 'overlay' was reported as a failure on a working system.
+# Ask for the exact mountpoint and keep a single line.
+mount_field() {
+  findmnt -no "$1" --mountpoint "$2" 2>/dev/null | head -n1
+}
+
 echo "Faraday Sparrow media check"
 echo "==========================="
 
 # --- 1. Root, store and session home are RAM-backed -------------------------
-root_fstype=$(findmnt -no FSTYPE / 2>/dev/null)
+root_fstype=$(mount_field FSTYPE /)
 if [ "$root_fstype" = "tmpfs" ]; then
   say_pass "root filesystem is tmpfs"
 else
   say_fail "root filesystem is '${root_fstype:-unknown}', expected tmpfs"
 fi
 
-store_fstype=$(findmnt -no FSTYPE /nix/store 2>/dev/null)
+store_fstype=$(mount_field FSTYPE /nix/store)
 if [ "$store_fstype" = "overlay" ]; then
   say_pass "/nix/store is an overlay"
 else
   say_fail "/nix/store is '${store_fstype:-unmounted}', expected overlay"
 fi
 
-rw_store_fstype=$(findmnt -no FSTYPE /nix/.rw-store 2>/dev/null)
+rw_store_fstype=$(mount_field FSTYPE /nix/.rw-store)
 if [ "$rw_store_fstype" = "tmpfs" ]; then
   say_pass "/nix/.rw-store (store upper layer) is tmpfs"
 else
   say_fail "/nix/.rw-store is '${rw_store_fstype:-unmounted}', expected tmpfs"
 fi
 
-ro_store_line=$(findmnt -no FSTYPE,SOURCE,OPTIONS /nix/.ro-store 2>/dev/null)
+ro_store_line=$(mount_field FSTYPE,SOURCE,OPTIONS /nix/.ro-store)
 case "$ro_store_line" in
   squashfs*ro* | squashfs*"read-only"*)
     say_pass "/nix/.ro-store is squashfs, read-only"
@@ -61,8 +70,11 @@ case "$ro_store_line" in
     ;;
 esac
 
-home_dir=$(getent passwd "$(id -un)" | cut -d: -f6)
-home_fstype=$(findmnt -no FSTYPE --target "$home_dir" 2>/dev/null)
+# getent is not in this image's PATH (glibc.bin does not carry it here) and the
+# gate reported 'getent: command not found' instead of a finding. Read the passwd
+# entry directly; awk is already a dependency.
+home_dir=$(awk -F: -v u="$(id -un)" '$1 == u { print $6; exit }' /etc/passwd)
+home_fstype=$(findmnt -no FSTYPE --target "${home_dir:-/}" 2>/dev/null | head -n1)
 if [ "$home_fstype" = "tmpfs" ]; then
   say_pass "session home $home_dir is tmpfs"
 else
@@ -70,7 +82,7 @@ else
 fi
 
 # --- 2. Boot medium read-only, no writable block-device mounts --------------
-iso_line=$(findmnt -no SOURCE,FSTYPE,OPTIONS /iso 2>/dev/null)
+iso_line=$(mount_field SOURCE,FSTYPE,OPTIONS /iso)
 if [ -z "$iso_line" ]; then
   say_warn "no /iso mount found — cannot verify the boot medium mount flags"
 else
