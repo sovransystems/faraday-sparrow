@@ -39,16 +39,25 @@ would live on the stick; that comparison happens on the host against
 `faraday-iso.sha256` before flashing. `faraday.verify=1` at the boot menu prints a
 hash of the ISO region for it.
 
+## Repository
+
+The canonical repository is `https://github.com/sovransystems/faraday-sparrow`.
+Write access is held by the account that administers it, so a change to the
+source is authenticated by that account and not by the release key. Mirrors may
+lag. The commit named in `faraday-iso.sha256` identifies the source the image was
+built from, and that commit is what to fetch and compare.
+
 ## Evidence
 
 Checked for the image in `faraday-iso.sha256`:
 
 - kernel configuration matches the written network policy, `ignoreConfigErrors = false`
-- 6,286 kernel module artifacts inspected, 47 relations, none prohibited
+- 6,535 kernel module artifacts inspected, 47 relations, none prohibited
 - hardening symbols and sysctls present
 - 43 profile invariants, including boot gate ordering
 
-In QEMU: three verdicts above, wallet opened.
+In QEMU, for the image named in `faraday-iso.sha256`: three verdicts above,
+Sparrow opened on the wallet view in offline mode, with no first-run prompt.
 
 Not checked: target hardware; tests A and B; camera, SeedQR import, QR signing;
 payload inspection of this image (the one on record is `9ec2effd…`, 79 artifacts).

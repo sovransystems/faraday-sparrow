@@ -37,10 +37,12 @@ sync
 ## Status
 
 Host checks pass on this image: kernel configuration against policy with
-`ignoreConfigErrors = false`, 6,286 kernel module artifacts inspected (47 relations,
+`ignoreConfigErrors = false`, 6,535 kernel module artifacts inspected (47 relations,
 none prohibited), hardening symbols present, 43 profile invariants.
 
-In QEMU the three gates report `SEALED`, `READ-ONLY`, `CLEAN` and the wallet opens.
+In QEMU, on the image named in `faraday-iso.sha256`, the three gates report
+`SEALED`, `READ-ONLY`, `CLEAN` and Sparrow opens on the wallet view with no
+first-run prompt.
 
 Not done: hardware runs, test A, test B, camera, SeedQR import, QR signing, payload
 inspection of this image. The image is a candidate, not a release. Hash, commit and
