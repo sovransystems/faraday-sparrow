@@ -175,7 +175,7 @@ in
   # --- Minimal system ---
   documentation.man.enable = false;
   documentation.info.enable = false;
-  programs.bash.enableCompletion = false;
+  programs.bash.completion.enable = false;
   programs.zsh.enable = false;
   programs.fish.enable = false;
   programs.git.enable = false; # installer sets mkDefault true
@@ -265,9 +265,9 @@ in
   # --- Signer UX: i3 kiosk, Sparrow fullscreen ---
   services.xserver.enable = true;
   services.xserver.displayManager.lightdm.enable = true;
-  services.xserver.displayManager.autoLogin.enable = true;
-  services.xserver.displayManager.autoLogin.user = "nixos";
-  services.xserver.displayManager.defaultSession = "none+i3";
+  services.displayManager.autoLogin.enable = true;
+  services.displayManager.autoLogin.user = "nixos";
+  services.displayManager.defaultSession = "none+i3";
   services.xserver.windowManager.i3.enable = true;
   services.xserver.excludePackages = [ pkgs.xterm ];
   # The NixOS i3 module takes a config FILE (configFile), not an attrs set
@@ -299,7 +299,9 @@ in
 
   # --- Amnesic / Tails-like: no persistence, no swap ---
   swapDevices = [ ];
-  boot.tmpOnTmpfs = true;
+  boot.tmp.useTmpfs = true;
+  # 26.11 changes the default to false; no pool is ever imported here.
+  boot.zfs.forceImportRoot = false;
 
   nix.settings.auto-optimise-store = true;
   nix.settings.warn-dirty = false;
