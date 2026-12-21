@@ -17,7 +17,7 @@ image on the same kernel policy.
 - internal SATA and NVMe controllers kept out of the kernel block layer
 - boot medium mounted read-only and re-locked before the session
 - teardown unit runs during shutdown
-- boot gates run before the display manager
+- boot gates run before the display manager, and the report is held on the console for eight seconds so the verdicts can be read
 
 ## Tools
 

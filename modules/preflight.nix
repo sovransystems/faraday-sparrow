@@ -263,6 +263,11 @@ in
         # The user's first screen: the verdict, not the gate output. Details stay
         # in ${dir}/*.log for whoever diagnoses it later.
         cat "$report" >/dev/console
+        # faraday-hold: the session is ordered after this unit and the wallet is
+        # fullscreen, so this is the only moment the three verdicts are on screen
+        # without a keypress. Held long enough to read, and input is never
+        # waited on, so a broken keyboard cannot stall the boot.
+        sleep 8
 
         # Mirror to the serial line when one exists, so a QEMU host can capture
         # the verdict in a file it can actually copy from. On a laptop with no
