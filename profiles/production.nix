@@ -320,7 +320,7 @@ in
       # actually running: if the window class simply did not match, killing the
       # session would turn a cosmetic bug into an unusable machine.
       if ${pkgs.procps}/bin/pgrep -u ${sessionUser} -f -i sparrow >/dev/null 2>&1; then
-        if [ -w /dev/ttyS0 ]; then
+        if [ -w /dev/ttyS0 ] && [ -r /sys/class/tty/console/active ] && ${pkgs.gnugrep}/bin/grep -qw ttyS0 /sys/class/tty/console/active; then
           echo "---- kiosk watchdog: sparrow is running but no window matched 'sparrow' within 60s ----" | ${pkgs.coreutils}/bin/timeout 5 ${pkgs.coreutils}/bin/cat >/dev/ttyS0
         fi
         exit 0
@@ -344,7 +344,7 @@ in
         echo "=================================================="
       } >/dev/console
 
-      if [ -w /dev/ttyS0 ]; then
+      if [ -w /dev/ttyS0 ] && [ -r /sys/class/tty/console/active ] && ${pkgs.gnugrep}/bin/grep -qw ttyS0 /sys/class/tty/console/active; then
         {
           echo "---- kiosk watchdog: no wallet window after 60s ----"
           ${pkgs.systemd}/bin/journalctl -b -u display-manager --no-pager -n 40 2>/dev/null
@@ -379,7 +379,7 @@ in
           echo "=================================================="
         }
         report >/dev/console
-        [ -w /dev/ttyS0 ] && report | ${pkgs.coreutils}/bin/timeout 5 ${pkgs.coreutils}/bin/cat >/dev/ttyS0
+        [ -w /dev/ttyS0 ] && [ -r /sys/class/tty/console/active ] && ${pkgs.gnugrep}/bin/grep -qw ttyS0 /sys/class/tty/console/active && report | ${pkgs.coreutils}/bin/timeout 5 ${pkgs.coreutils}/bin/cat >/dev/ttyS0
         exit 0
       '';
     };

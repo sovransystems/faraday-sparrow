@@ -215,7 +215,11 @@ in
             # sealed signer has no terminal to read it in. Mirror it to the
             # serial line so a host can capture it; the user's screen keeps the
             # verdict plus the reason, not a transcript.
-            if [ -w /dev/ttyS0 ]; then
+        # A tty node can exist with no UART behind it, and a write to it
+        # can block. A blocked write here is a unit that dies on its start
+        # timeout after printing a passing verdict, so mirror only when the
+        # kernel is actually using ttyS0 as a console.
+            if [ -w /dev/ttyS0 ] && [ -r /sys/class/tty/console/active ] && grep -qw ttyS0 /sys/class/tty/console/active; then
               {
                 echo ""
                 echo "---- ${c.name}.log (last 40 lines) ----"
@@ -263,7 +267,7 @@ in
         # Mirror to the serial line when one exists, so a QEMU host can capture
         # the verdict in a file it can actually copy from. On a laptop with no
         # serial port this is a no-op.
-        if [ -w /dev/ttyS0 ]; then
+        if [ -w /dev/ttyS0 ] && [ -r /sys/class/tty/console/active ] && grep -qw ttyS0 /sys/class/tty/console/active; then
           timeout 5 cat "$report" >/dev/ttyS0
         fi
 

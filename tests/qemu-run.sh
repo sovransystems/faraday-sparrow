@@ -159,8 +159,9 @@ echo "== serial console captured to: $serial_log"
 echo "   To include the kernel and pre-flight output there, add this at the"
 echo "   boot menu (press 'e' on the entry):"
 echo "     console=ttyS0,115200"
-echo "   The pre-flight block is mirrored to the serial line as soon as it is"
-echo "   printed, so the verdict is in that file even without the kernel param."
-echo
+echo "   The pre-flight block is mirrored to the serial line only when the"
+echo "   kernel is using ttyS0 as a console, because a write to a port that"
+echo "   is not a console can block. Add console=ttyS0,115200 at the boot"
+echo "   menu (press e on the entry) to capture the verdict in that file."
 
 exec qemu-system-x86_64 "${args[@]}" "$@"
