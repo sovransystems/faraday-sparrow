@@ -244,12 +244,16 @@ in
     "snd_usb_audio" "snd_soc_skl" "snd_soc_sst_acpi"
   ];
 
-  # --- Minimal initrd: only storage + USB needed to boot ---
+  # --- Minimal initrd: only what boots from the USB stick ---
   # (With enableAllHardware=false our list stands alone — no virtio_net etc.)
+  # nvme and ahci used to be staged here. That loaded them against whatever
+  # disk the machine had, in stage 1, before the blacklist in
+  # modules/disk-isolation.nix is read — and a driver already bound cannot be
+  # blacklisted out. Neither is needed to boot from the stick, so neither is
+  # staged, and the storage gate still reports any disk that appears anyway.
   boot.initrd.availableKernelModules = [
-    "xhci_pci" "ehci_pci" "usb_storage" "sd_mod" "sr_mod" "nvme" "ahci" "vfat" "ext4"
+    "xhci_pci" "ehci_pci" "usb_storage" "sd_mod" "sr_mod" "vfat" "ext4"
   ];
-  boot.initrd.kernelModules = [ ];
   boot.initrd.compressor = "zstd";
   boot.kernelParams = [ "quiet" "loglevel=3" "udev.log_priority=3" "vt.global_cursor_default=0" ];
   # Errors stay visible: the teardown result is printed on this console and is

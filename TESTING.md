@@ -18,7 +18,9 @@ profile invariants, writes `faraday-iso.sha256` (hash, commit, evidence path) an
 
 Attaches the ISO as read-only USB mass storage, captures the serial console to
 `/tmp/faraday-serial-*.log`, refuses an ISO whose hash differs from
-`faraday-iso.sha256`. `--mode iso` uses a CD; `--negative` adds a disk and a NIC.
+`faraday-iso.sha256`. The image carries no SATA driver, so it boots from USB only;
+`--mode iso` is refused rather than left to hang at "no bootable device".
+`--negative` adds a disk and a NIC.
 
 Testable: boot gates, kiosk session, wallet opening, shutdown teardown.
 Not testable: the stick, firmware writes, DRAM residency, the camera.
