@@ -14,10 +14,10 @@ image on the same kernel policy.
 - no package manager, no `sudo`, no installer tooling
 - one session user, RAM-backed home, locked console password, graphical autologin only
 - device permissions narrowed to the camera
-- internal SATA and NVMe controllers kept out of the kernel block layer
+- internal SATA and NVMe controllers kept out of the kernel block layer: their drivers are not staged in the initrd and are blacklisted at runtime, and the storage gate reports any disk that appears regardless
 - boot medium mounted read-only and re-locked before the session
 - teardown unit runs during shutdown
-- boot gates run before the display manager
+- boot gates run before the display manager, and the report is held on the console for eight seconds so the verdicts can be read
 
 ## Tools
 

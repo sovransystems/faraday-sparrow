@@ -48,6 +48,11 @@ case "$mode" in
   usb | iso) ;;
   *) echo "--mode must be usb or iso" >&2; exit 2 ;;
 esac
+if [ "$mode" = iso ]; then
+  echo "--mode iso cannot boot: this image stages no SATA driver, on purpose,"
+  echo "so internal disks stay invisible. Use the default USB mode."
+  exit 2
+fi
 
 command -v qemu-system-x86_64 >/dev/null 2>&1 || {
   echo "qemu-system-x86_64 not found.  nix shell nixpkgs#qemu" >&2

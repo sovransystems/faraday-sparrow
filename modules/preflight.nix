@@ -181,16 +181,30 @@ in
             # went red with no visible cause at all.
             {
               shown=0
+              verdict=""
+              # Prefer the gate's own FAIL line over anything else it printed.
+              # The reason used to be rewritten on every match, so a later
+              # advice line replaced the finding and the banner quoted the
+              # advice: "wanted: unavailable" instead of "/dev/nvme0n1 is
+              # visible". A user reading a red banner needs the finding.
               while IFS= read -r line || [ -n "$line" ]; do
                 case "$line" in
-                  *FAIL* | *ERROR* | *unavailable* | *cannot* | *"not found"* | *"No such file"*)
+                  *FAIL*)
+                    [ -n "$verdict" ] || verdict=$line
                     printf '                 %s\n' "$line"
-                    printf '%s FAILED: %s\n' ${lib.escapeShellArg c.label} "$line" >"${dir}/${c.name}.reason"
                     shown=$((shown + 1))
-                    [ "$shown" -ge 5 ] && break
+                    ;;
+                  *ERROR* | *unavailable* | *cannot* | *"not found"* | *"No such file"*)
+                    [ -n "$verdict" ] || verdict=$line
+                    printf '                 %s\n' "$line"
+                    shown=$((shown + 1))
                     ;;
                 esac
+                [ "$shown" -ge 5 ] && break
               done <"${dir}/${c.name}.log"
+              if [ -n "$verdict" ]; then
+                printf '%s FAILED: %s\n' ${lib.escapeShellArg c.label} "$verdict" >"${dir}/${c.name}.reason"
+              fi
 
               # Nothing matched: show the tail rather than nothing. A gate that
               # dies before printing a verdict is still a failure to explain.
@@ -263,6 +277,11 @@ in
         # The user's first screen: the verdict, not the gate output. Details stay
         # in ${dir}/*.log for whoever diagnoses it later.
         cat "$report" >/dev/console
+        # faraday-hold: the session is ordered after this unit and the wallet is
+        # fullscreen, so this is the only moment the three verdicts are on screen
+        # without a keypress. Held long enough to read, and input is never
+        # waited on, so a broken keyboard cannot stall the boot.
+        sleep 8
 
         # Mirror to the serial line when one exists, so a QEMU host can capture
         # the verdict in a file it can actually copy from. On a laptop with no
